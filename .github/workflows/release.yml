@@ -2,7 +2,7 @@
 # Testet, baut Pakete, probiert die Installation aus und veröffentlicht alles, was sich seit der letzten Version auf main
 # gesammelt hat. Die Nummer ergibt sich aus den Titeln der PRs, siehe AGENTS.md.
 # Ohne „veroeffentlichen“: dasselbe ohne Release, die Pakete hängen als Artefakte am Lauf.
-# Die Schritte stehen in DcBexter/rust-bausteine, hier nur, was Mein Tool eigen ist.
+# Die Schritte stehen in DcBexter/rust-bausteine, hier nur, was Szenenwechsel eigen ist.
 name: Release
 
 on:
@@ -40,7 +40,7 @@ jobs:
 
   version:
     needs: platzhalter
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@7d5c375a1f230c6f15e6af79390b0361b0cff96c # v0.4.17
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
     with:
       veroeffentlichen: ${{ inputs.veroeffentlichen }}
 
@@ -49,26 +49,73 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
+  # rust-pakete.yml aus rust-bausteine baut immer auch für Linux. Das hier sind dessen Schritte für Windows, und die Probe
+  # berücksichtigt, dass Szenenwechsel ohne Fenster weiterläuft.
   pakete:
+    name: Bauen (Windows)
     needs: version
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-pakete.yml@7d5c375a1f230c6f15e6af79390b0361b0cff96c # v0.4.17
-    with:
-      name: Mein Tool
-      version: ${{ needs.version.outputs.version }}
-      datei: Mein-Tool
-      programm: mein-tool
-      deb-recommends: xdg-utils
-      rpm-recommends: xdg-utils
-
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_INCREMENTAL: 0
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DcBexter/rust-bausteine
+          ref: 28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
+          path: .gemeinsam
+          persist-credentials: false
+      # Kurznamen wie AWS-LC~2.0 wechseln beim Auspacken, aws-lc-sys würde damit jedes Mal neu übersetzt
+      - run: 'fsutil 8dot3name set C: 1'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # nach dem Cache, dessen Schlüssel sonst mit jeder Version wechselt
+      - name: Version eintragen
+        run: python .gemeinsam/ablauf/version.py eintragen "$env:VERSION"
+      - run: cargo build --release --locked
+      - name: Lizenztexte der Bibliotheken sammeln
+        run: python .gemeinsam/ablauf/lizenzen.py target/LIZENZEN.txt Szenenwechsel
+      - name: Installer bauen
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" packaging\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # ohne Installation zu starten, und das, was die Update-Funktion lädt
+          Copy-Item target\release\szenenwechsel.exe dist\Szenenwechsel.exe
+          Copy-Item target\LIZENZEN.txt dist
+      - name: Installieren, starten, entfernen
+        timeout-minutes: 10
+        run: ./packaging/pruefen.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: start-Windows
+          path: ${{ runner.temp }}/start.png
+          retention-days: 7
+      # rust-release.yml veröffentlicht alles, was paket-* heißt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paket-Windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0 # schon gepackt
   release:
     needs: [version, test, pakete]
     permissions:
       contents: write
       id-token: write # unterschreiben, woher jede Datei stammt
       attestations: write # und diesen Nachweis ablegen
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@7d5c375a1f230c6f15e6af79390b0361b0cff96c # v0.4.17
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
     with:
-      name: Mein Tool
+      name: Szenenwechsel
       tag: ${{ needs.version.outputs.tag }}
 
   # die Texte aus neuerungen kommen nach NEUERUNGEN.md
@@ -77,7 +124,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@7d5c375a1f230c6f15e6af79390b0361b0cff96c # v0.4.17
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
     with:
       tag: ${{ needs.version.outputs.tag }}
     secrets:

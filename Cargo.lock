@@ -183,7 +183,7 @@ dependencies = [
 [[package]]
 name = "app-settings"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.17#7d5c375a1f230c6f15e6af79390b0361b0cff96c"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.18#28ea184942b27e6b9da7c3b1f36c695ba7bd7f30"
 dependencies = [
  "serde",
  "serde_json",
@@ -918,7 +918,7 @@ dependencies = [
 [[package]]
 name = "egui-app-update"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.17#7d5c375a1f230c6f15e6af79390b0361b0cff96c"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.18#28ea184942b27e6b9da7c3b1f36c695ba7bd7f30"
 dependencies = [
  "egui",
  "egui-look",
@@ -933,7 +933,7 @@ dependencies = [
 [[package]]
 name = "egui-look"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.17#7d5c375a1f230c6f15e6af79390b0361b0cff96c"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.18#28ea184942b27e6b9da7c3b1f36c695ba7bd7f30"
 dependencies = [
  "egui",
  "egui-phosphor",
@@ -971,7 +971,7 @@ dependencies = [
 [[package]]
 name = "egui-window"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.17#7d5c375a1f230c6f15e6af79390b0361b0cff96c"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.18#28ea184942b27e6b9da7c3b1f36c695ba7bd7f30"
 dependencies = [
  "eframe",
  "wgpu",
@@ -1925,18 +1925,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "mein-tool"
-version = "0.0.0"
-dependencies = [
- "eframe",
- "image",
- "rfd",
- "rust-bausteine",
- "serde",
- "winresource",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2882,7 +2870,7 @@ dependencies = [
 [[package]]
 name = "rust-bausteine"
 version = "0.0.0"
-source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.17#7d5c375a1f230c6f15e6af79390b0361b0cff96c"
+source = "git+https://github.com/DcBexter/rust-bausteine?tag=v0.4.18#28ea184942b27e6b9da7c3b1f36c695ba7bd7f30"
 dependencies = [
  "app-settings",
  "egui-app-update",
@@ -3368,6 +3356,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "szenenwechsel"
+version = "0.0.0"
+dependencies = [
+ "eframe",
+ "image",
+ "rfd",
+ "rust-bausteine",
+ "serde",
+ "windows",
+ "windows-core",
+ "winresource",
 ]
 
 [[package]]

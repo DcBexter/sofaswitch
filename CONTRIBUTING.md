@@ -9,7 +9,9 @@ cargo fmt
 cargo clippy --all-targets -- -D warnings
 ```
 
-Für Bilder der Oberfläche: `mein-tool --screenshot bild.png`.
+Für Bilder der Oberfläche: `szenenwechsel --screenshot bild.png`. Es zeigt erfundene Geräte.
+
+`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor und jedes Audiogerät und wieder zurück.
 
 ## Gemeinsame Bausteine
 
@@ -23,8 +25,8 @@ Fehler darin werden dort behoben. Neue Versionen bringt Renovate als PR hierher.
 
 ## Prüfungen
 
-- **CI** (`.github/workflows/ci.yml`): Clippy und Tests auf Windows und Linux, das Format nur unter Linux, bei jedem PR und Push auf `main`.
-- **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was Mein Tool eigen ist, der Rest wird dort geändert.
+- **CI** (`.github/workflows/ci.yml`): Clippy und Tests auf Windows, unter Linux nur das Format und der Titel des PRs, bei jedem PR und Push auf `main`.
+- **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was Szenenwechsel eigen ist, der Rest wird dort geändert. Eigen ist der Bau der Pakete, weil es sie nur für Windows gibt.
 - **Renovate** sammelt Updates einmal im Monat. Sicherheitsupdates und neue Versionen der gemeinsamen Teile kommen sofort.
 
 ## Release

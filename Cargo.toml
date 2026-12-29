@@ -1,20 +1,42 @@
 [package]
-name = "mein-tool"
+name = "szenenwechsel"
 # Platzhalter: Die Nummer vergibt der Ablauf beim Release, siehe AGENTS.md
 version = "0.0.0"
 edition = "2024"
-description = "Short description"
+description = "Switches main display, sound and windows with one click or hotkey"
 license = "MIT"
-repository = "https://github.com/DcBexter/mein-tool"
+repository = "https://github.com/DcBexter/szenenwechsel"
 
-[dependencies]
+# Alles nur für Windows: Unter Linux prüft die CI nur Format, Titel und Neuerungen
+[target.'cfg(windows)'.dependencies]
 eframe = { version = "0.38.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Aussehen, Einstellungen und Updates, für alle Programme gleich
-rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.17", features = ["look", "settings", "update", "window"] }
+rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.18", features = ["look", "settings", "update", "window"] }
 serde = { version = "1", features = ["derive"] }
 rfd = "0.18"
-
+# das Makro `interface` in sound.rs verlangt es unter eigenem Namen
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Devices_Display",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Devices_Properties",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }
 

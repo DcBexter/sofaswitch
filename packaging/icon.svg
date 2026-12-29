@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect width="256" height="256" rx="52" fill="#263a73"/><rect x="72" y="72" width="112" height="112" rx="24" fill="#8fc0ff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Szenenwechsel</title>
+<rect width="256" height="256" rx="52" fill="#263a73"/>
+<rect x="34" y="48" width="122" height="88" rx="14" fill="none" stroke="#7f9be0" stroke-width="14"/>
+<rect x="86" y="92" width="144" height="104" rx="16" fill="#263a73"/>
+<rect x="98" y="104" width="120" height="80" rx="12" fill="#ffc24d"/>
+<rect x="126" y="200" width="64" height="16" rx="8" fill="#ffc24d"/>
+</svg>

@@ -1,279 +1,234 @@
 #![windows_subsystem = "windows"]
-//! Mein Tool. `--screenshot bild.png` speichert ein Bild des Fensters und beendet das Programm, das braucht release.yml.
+//! Szenenwechsel: schaltet Hauptmonitor, Ton und Fenster gemeinsam um, aus dem Infobereich oder mit einem Tastenkürzel.
+//!
+//! - `--hidden` startet ohne Fenster, so ruft es der Eintrag im Autostart auf
+//! - `--quit` beendet das laufende Programm, das braucht das Setup
+//! - `--replace` wartet, bis die Version davor beendet ist, so startet die Update-Funktion die neue
+//! - `--screenshot bild.png` speichert ein Bild des Fensters mit erfundenen Geräten und beendet das Programm
+//!
 //! Aussehen, Einstellungen und Updates kommen aus https://github.com/DcBexter/rust-bausteine.
-use eframe::egui;
-use rust_bausteine::update::{Event, Program, TEXTS, Updater};
-use rust_bausteine::{look, settings, update};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+#[cfg(windows)]
+mod autostart;
+#[cfg(windows)]
+mod desktop;
+#[cfg(windows)]
+mod display;
+#[cfg(windows)]
+mod keys;
+#[cfg(windows)]
+mod launch;
+#[cfg(windows)]
+mod messages;
+#[cfg(windows)]
+mod scene;
+#[cfg(windows)]
+mod sound;
+#[cfg(windows)]
+mod switch;
+#[cfg(windows)]
+mod tray;
+#[cfg(windows)]
+mod ui;
 
-const ABOUT: &str = "Short description";
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("Szenenwechsel gibt es nur für Windows.");
+    std::process::exit(1);
+}
 
-/// Die Dateinamen nie ändern: Veröffentlichte Versionen suchen genau danach.
-const PROGRAM: Program = Program {
-    name: "Mein Tool",
-    about: ABOUT,
-    repo: env!("CARGO_PKG_REPOSITORY"),
-    version: env!("CARGO_PKG_VERSION"),
-    licence: include_str!("../LICENSE"),
-    exe: "Mein-Tool.exe",
-    tar_gz: "Mein-Tool-Linux-x86_64.tar.gz",
-    deb: "Mein-Tool-Linux-amd64.deb",
-    rpm: "Mein-Tool-Linux-x86_64.rpm",
-    licences: "LIZENZEN.txt",
-    in_archive: "bin/mein-tool",
-    packaged: "/usr/bin/mein-tool",
-    companions: &[],
-    start_args: &[],
-    terminal: false,
-    special: || None,
-    translate: german,
-};
+#[cfg(windows)]
+fn main() {
+    program::main();
+}
 
-/// Die deutsche Fassung der Texte aus dem Update-Fenster.
-fn german(english: &'static str) -> &'static str {
-    if english == ABOUT {
-        return "Kurze Beschreibung";
+#[cfg(windows)]
+use program::{NAME, PROGRAM, REPLACED};
+
+#[cfg(windows)]
+mod program {
+    use crate::scene::{Conf, Device, Hotkey, Now, Scene};
+    use crate::tray::{self, Shared};
+    use crate::{autostart, messages, ui};
+    use eframe::egui;
+    use rust_bausteine::settings;
+    use rust_bausteine::update::{Program, TEXTS};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use std::sync::mpsc::channel;
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+    use windows::core::w;
+
+    pub const NAME: &str = "Szenenwechsel";
+    const ABOUT: &str = "Switches main display, sound and windows with one click or hotkey";
+
+    /// Die Dateinamen nie ändern: Veröffentlichte Versionen suchen genau danach.
+    pub const PROGRAM: Program = Program {
+        name: NAME,
+        about: ABOUT,
+        repo: env!("CARGO_PKG_REPOSITORY"),
+        version: env!("CARGO_PKG_VERSION"),
+        licence: include_str!("../LICENSE"),
+        exe: "Szenenwechsel.exe",
+        // nur für Windows
+        tar_gz: "",
+        deb: "",
+        rpm: "",
+        licences: "LIZENZEN.txt",
+        in_archive: "",
+        packaged: "",
+        companions: &[],
+        start_args: &["--replace"],
+        terminal: false,
+        special: || None,
+        translate: german,
+    };
+
+    /// Die neue Version läuft schon, diese endet mit ihrem Fenster.
+    pub static REPLACED: AtomicBool = AtomicBool::new(false);
+
+    /// Die deutsche Fassung der Texte aus dem Update-Fenster.
+    fn german(english: &'static str) -> &'static str {
+        if english == ABOUT {
+            return "Schaltet Hauptmonitor, Ton und Fenster mit einem Klick oder Tastenkürzel um";
+        }
+        TEXTS.iter().find(|text| text.0 == english).map_or(english, |text| text.1)
     }
-    TEXTS.iter().find(|text| text.0 == english).map_or(english, |text| text.1)
-}
 
-/// Was das Programm behält. Eigene Felder kommen dazu, ältere Dateien lassen sich trotzdem laden.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-struct Conf {
-    #[serde(flatten)]
-    update: update::Settings,
-}
-
-struct App {
-    file: PathBuf,
-    conf: Conf,
-    updater: Updater,
-    logo: egui::TextureHandle,
-    /// eine Meldung, bis sie jemand schließt
-    note: Option<String>,
-    shot: Option<PathBuf>,
-    frames: u32,
-    started: Instant,
-}
-
-const UNREAD_HELP: &str = "Meist hilft es, andere Programme zu schließen oder die Rechte der Datei zu prüfen \
-    und das Programm dann neu zu starten.";
-
-/// Die Meldung, wenn die Einstellungen nicht zu laden sind.
-fn problem_text(problem: &settings::Problem, file: &Path) -> String {
-    match problem {
-        settings::Problem::Damaged { kept } => format!(
-            "Die Einstellungen waren beschädigt. Sie liegen jetzt in {}, das Programm beginnt mit neuen.",
-            kept.display()
-        ),
-        settings::Problem::Unreadable(error) => format!(
-            "Die Einstellungen ließen sich nicht lesen. Die Datei bleibt unverändert, und Änderungen werden erst wieder \
-            gespeichert, wenn sie sich beim Start lesen lässt.\n{UNREAD_HELP}\n{}\n{error}",
-            file.display()
-        ),
+    /// Läuft das Programm schon? Dann übernimmt das andere. Das Handle bleibt offen, bis das Programm endet.
+    fn is_second(wait: bool) -> bool {
+        // SAFETY: der Name endet mit 0
+        unsafe {
+            let Ok(mutex) = CreateMutexW(None, true, w!(r"Local\Szenenwechsel")) else { return false };
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return false;
+            }
+            // mit Ablauf der Zeit läuft die alte Version noch, dann bleibt es bei ihr
+            !wait || WaitForSingleObject(mutex, 60_000) == windows::Win32::Foundation::WAIT_TIMEOUT
+        }
     }
-}
 
-/// Die Meldung, wenn die Einstellungen nicht zu speichern sind.
-fn save_text(error: &std::io::Error, file: &Path) -> String {
-    // so lehnt settings::save ab, wenn die Datei beim Start nicht zu lesen war, der Text dazu ist englisch
-    if error.kind() == std::io::ErrorKind::Other {
-        return format!(
-            "Die Änderung wurde nicht gespeichert, weil sich die Einstellungen beim Start nicht lesen ließen.\n\
-            {UNREAD_HELP}\n{}",
-            file.display()
-        );
-    }
-    format!(
-        "Die Einstellungen ließen sich nicht speichern. Ist auf dem Laufwerk noch Platz, und sind Ordner und Datei \
-        beschreibbar?\n{}\n{error}",
-        file.display()
-    )
-}
+    pub fn main() {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let has = |name: &str| args.iter().any(|arg| arg == name);
+        if has("--quit") {
+            return tray::quit_other();
+        }
+        let shot = shot_path(&args);
+        if shot.is_none() && is_second(has("--replace")) {
+            return tray::show_other();
+        }
+        // vor dem ersten Fenster: Sonst gibt Windows bei anderer Skalierung falsche Plätze an
+        // SAFETY: ohne Zeiger
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
-fn save_image(path: &Path, img: &egui::ColorImage) -> image::ImageResult<()> {
-    let [w, h] = img.resolution();
-    image::save_buffer(path, img.as_raw(), w as u32, h as u32, image::ExtendedColorType::Rgba8)
-}
-
-impl App {
-    fn new(ctx: &egui::Context, shot: Option<PathBuf>, icon: &egui::IconData) -> Self {
-        look::set_up(ctx, look::Density::Normal);
-        let logo = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
-        let mut app = App {
-            file: settings::folder("Mein Tool", "mein-tool").unwrap_or_default().join("settings.json"),
-            conf: Conf::default(),
-            updater: Updater::new(PROGRAM),
-            logo: ctx.load_texture("logo", logo, egui::TextureOptions::LINEAR),
-            note: None,
-            shot,
-            frames: 0,
-            started: Instant::now(),
+        let file = settings::folder(NAME, "szenenwechsel").unwrap_or_default().join("settings.json");
+        let (open, wanted) = channel();
+        if let Some(path) = shot {
+            let (conf, now) = example();
+            show(Shared::new(file, conf, open), None, Some((path, now)));
+            return;
+        }
+        let (conf, mut note) = match settings::load::<Conf>(&file) {
+            Ok(found) => (found.unwrap_or_default(), None),
+            Err(problem) => (Conf::default(), Some(messages::load(&problem, &file))),
         };
-        // das Bild für release.yml sieht immer gleich aus
-        if app.shot.is_none() {
-            match settings::load(&app.file) {
-                Ok(found) => {
-                    app.conf = found.unwrap_or_default();
-                    app.updater.start(ctx, &app.conf.update);
-                }
-                // ohne start: Vielleicht ist die Suche nach Updates in der Datei abgeschaltet
-                Err(problem) => app.note = Some(problem_text(&problem, &app.file)),
+        if !has(autostart::HIDDEN) || note.is_some() {
+            let _ = open.send(());
+        }
+        let shared = Shared::new(file, conf, open);
+        shared.start();
+        // ohne Infobereich wäre das Programm nach dem Schließen nicht mehr zu erreichen
+        while wanted.recv().is_ok() {
+            show(shared, note.take(), None);
+            if REPLACED.load(Relaxed) || !shared.is_running() {
+                break;
             }
+            shared.tell_it_stays();
         }
-        app
+        shared.remove_icon();
     }
 
-    fn store(&mut self) {
-        if let Err(e) = settings::save(&self.file, &self.conf) {
-            self.note = Some(save_text(&e, &self.file));
+    /// Öffnet das Fenster und kehrt zurück, wenn es zu ist.
+    fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, Now)>) {
+        let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png")).expect("icon.png");
+        let viewport = egui::ViewportBuilder::default()
+            // so hoch, dass der Dialog einer Szene ganz zu sehen ist
+            .with_inner_size([760.0, 560.0])
+            .with_min_inner_size([560.0, 480.0])
+            .with_icon(icon.clone());
+        let options = || eframe::NativeOptions { viewport: viewport.clone(), ..Default::default() };
+        shared.is_open.store(true, Relaxed);
+        let run = rust_bausteine::window::run(
+            NAME,
+            options,
+            Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, shared, &icon, note, shot)))),
+        );
+        shared.is_open.store(false, Relaxed);
+        shared.updating.store(false, Relaxed);
+        // falls das Fenster mitten in der Eingabe eines Tastenkürzels zuging
+        shared.pause_hotkeys(false);
+        if let Err(error) = run {
+            // ohne Konsole bliebe der Fehler sonst unsichtbar
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title(format!("Das Fenster von {NAME} öffnet sich nicht"))
+                .set_description(error.to_string())
+                .show();
         }
     }
 
-    fn windows(&mut self, ctx: &egui::Context) {
-        if let Some(note) = &self.note {
-            let answer = look::dialog(ctx, "Einstellungen", 420.0, |ui| {
-                ui.label(note);
-                look::buttons(ui, |ui| look::main_button(ui, "OK").clicked())
-            });
-            // verbraucht, sonst schließt Enter auch das Über-Fenster dahinter
-            let enter = answer.is_top_modal
-                && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-            if answer.inner || enter || answer.should_close() {
-                self.note = None;
-            }
+    /// Der Pfad hinter `--screenshot`.
+    fn shot_path(args: &[String]) -> Option<PathBuf> {
+        let at = args.iter().position(|arg| arg == "--screenshot")?;
+        args.get(at + 1).map(PathBuf::from)
+    }
+
+    /// Für das Bild in der README: nichts vom eigenen Rechner.
+    fn example() -> (Conf, Now) {
+        let device = |name: &str| Device { id: name.into(), name: name.into() };
+        let (desk, tv) = (device("Monitor am Schreibtisch"), device("Fernseher"));
+        let (speakers, tv_sound) = (device("Lautsprecher"), device("Fernseher (HDMI)"));
+        let hotkey = |key| Some(Hotkey { ctrl: true, alt: true, key, ..Default::default() });
+        let scene = |name: &str, monitor: &Device, sound: &Device, key, program: &str| Scene {
+            name: name.into(),
+            monitor: Some(monitor.clone()),
+            sound: Some(sound.clone()),
+            hotkey: hotkey(key),
+            program: program.into(),
+            ..Default::default()
+        };
+        let scenes = vec![
+            scene("Schreibtisch", &desk, &speakers, 0x53, ""),
+            scene("Wohnzimmer", &tv, &tv_sound, 0x57, ""),
+            scene("Filmabend", &tv, &tv_sound, 0x46, r"C:\Program Files\VLC\VLC.exe"),
+        ];
+        let now = Now {
+            monitor: Some(desk.id.clone()),
+            sound: Some(speakers.id.clone()),
+            monitors: vec![desk, tv],
+            sounds: vec![speakers, tv_sound],
+        };
+        (Conf { scenes, ..Default::default() }, now)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn screenshot_path() {
+            let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            assert_eq!(shot_path(&args(&["--screenshot", "a.png"])), Some("a.png".into()));
+            assert_eq!(shot_path(&args(&["--screenshot"])), None);
+            assert_eq!(shot_path(&args(&[])), None);
         }
-        match self.updater.show(ctx, self.logo.id(), &mut self.conf.update) {
-            Some(Event::Save) => self.store(),
-            Some(Event::Install(version)) => {
-                self.store();
-                self.updater.install(ctx, version);
-            }
-            None => {}
+
+        /// Abstände und Farben kommen aus rust-bausteine.
+        #[test]
+        fn looks_like_the_others() {
+            rust_bausteine::look::check::sources(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
         }
-    }
-
-    fn screenshot(&mut self, ctx: &egui::Context) {
-        let Some(path) = &self.shot else { return };
-        self.frames += 1;
-        // die ersten Bilder sind noch nicht fertig aufgebaut
-        if self.frames == 30 {
-            let path = path.clone();
-            ctx.request_screenshot(move |img: std::sync::Arc<egui::ColorImage>| {
-                std::process::exit(if save_image(&path, &img).is_ok() { 0 } else { 1 });
-            });
-        }
-        if self.started.elapsed() > Duration::from_secs(40) {
-            eprintln!("Kein Bild nach 40 Sekunden");
-            std::process::exit(2);
-        }
-        ctx.request_repaint();
-    }
-}
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        self.screenshot(&ctx);
-        egui::Panel::top("menu").show(ui, |ui| {
-            look::menu_bar(ui, |ui| {
-                look::menu_button(ui, "Hilfe", |ui| {
-                    if ui.button("Was ist neu?").clicked() {
-                        self.updater.whats_new(ui.ctx());
-                        ui.close();
-                    }
-                    if ui.button("Über Mein Tool").clicked() {
-                        self.updater.open_about();
-                        // mit der Tastatur bleibt das Menü sonst offen
-                        ui.close();
-                    }
-                });
-                self.updater.button(ui, &self.conf.update);
-            })
-        });
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading("Mein Tool");
-            ui.label("Hier entsteht das Programm.");
-        });
-        self.windows(&ctx);
-    }
-}
-
-/// Der Pfad hinter `--screenshot`.
-fn shot_path(args: &[String]) -> Option<PathBuf> {
-    let at = args.iter().position(|a| a == "--screenshot")?;
-    args.get(at + 1).map(PathBuf::from)
-}
-
-fn main() -> eframe::Result {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png")).expect("icon.png");
-    // Wayland ordnet das Fenster über diese Kennung der Datei mein-tool.desktop zu
-    let viewport = egui::ViewportBuilder::default()
-        // so hoch, dass die Knöpfe im Über-Fenster auch bei langem Namen und langer Beschreibung zu sehen sind
-        .with_inner_size([800.0, 600.0])
-        .with_min_inner_size([480.0, 360.0])
-        .with_icon(icon.clone())
-        .with_app_id("mein-tool");
-    let shot = shot_path(&args);
-    let options = || eframe::NativeOptions { viewport: viewport.clone(), ..Default::default() };
-    let run = rust_bausteine::window::run(
-        PROGRAM.name,
-        options,
-        Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, shot, &icon)))),
-    );
-    if let Err(e) = &run {
-        // ohne Konsole bliebe der Fehler sonst unsichtbar
-        rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Error)
-            .set_title(format!("{} startet nicht", PROGRAM.name))
-            .set_description(e.to_string())
-            .show();
-    }
-    run
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_damaged_file_is_named() {
-        let text = problem_text(&settings::Problem::Damaged { kept: "settings.damaged.json".into() }, Path::new(""));
-        assert!(text.starts_with("Die Einstellungen waren beschädigt"), "{text}");
-        assert!(text.contains("settings.damaged.json"), "{text}");
-    }
-
-    /// Ein Ordner lässt sich auf keinem System als Datei lesen.
-    #[test]
-    fn a_refused_save_is_explained() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert!(matches!(settings::load::<Conf>(folder), Err(settings::Problem::Unreadable(_))));
-        let refused = settings::save(folder, &Conf::default()).unwrap_err();
-        let text = save_text(&refused, folder);
-        assert!(text.contains(UNREAD_HELP) && !text.contains(&refused.to_string()), "{text}");
-    }
-
-    #[test]
-    fn a_failed_save_names_the_file_and_the_reason() {
-        let full = std::io::Error::new(std::io::ErrorKind::StorageFull, "voll");
-        let text = save_text(&full, Path::new("settings.json"));
-        assert!(text.contains("settings.json") && text.ends_with("voll"), "{text}");
-    }
-
-    #[test]
-    fn screenshot_path() {
-        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(shot_path(&args(&["--screenshot", "a.png"])), Some("a.png".into()));
-        assert_eq!(shot_path(&args(&["--screenshot"])), None);
-        assert_eq!(shot_path(&args(&[])), None);
-    }
-
-    /// Abstände und Farben kommen aus rust-bausteine.
-    #[test]
-    fn looks_like_the_others() {
-        look::check::sources(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
     }
 }

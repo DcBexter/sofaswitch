@@ -1,0 +1,280 @@
+//! Was eine Szene ist und was davon in den Einstellungen steht. Kennt weder Windows noch das Fenster.
+use rust_bausteine::update;
+use serde::{Deserialize, Serialize};
+
+/// Ein Monitor oder ein Audiogerät, wie Windows es nennt.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+}
+
+impl Device {
+    /// Dasselbe Gerät unter denen, die gerade da sind. Hängt es an einem anderen Anschluss, hat es eine neue Kennung:
+    /// Dann zählt der Name, aber nur, wenn ihn genau eines trägt.
+    pub fn find<'a>(&self, all: &'a [Device]) -> Option<&'a Device> {
+        all.iter().find(|device| device.id == self.id).or_else(|| {
+            let mut same = all.iter().filter(|device| device.name == self.name);
+            same.next().filter(|_| same.next().is_none())
+        })
+    }
+}
+
+/// Eine Taste mit dem, was dazu gedrückt ist. `key` ist der Tastencode von Windows (VK_…).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+    pub key: u16,
+}
+
+impl Hotkey {
+    /// F1 bis F24, dazu die Sondertasten für Browser und Medien: Die dürfen allein stehen, sonst ließe sich nicht mehr
+    /// normal tippen.
+    pub fn is_usable(self) -> bool {
+        self.ctrl || self.alt || self.win || matches!(self.key, 0x70..=0x87 | 0xA6..=0xB7)
+    }
+
+    /// „Strg + Alt + P“; `key_name` nennt die Taste selbst.
+    pub fn text(self, key_name: impl Fn(u16) -> String) -> String {
+        let held = [(self.ctrl, "Strg"), (self.alt, "Alt"), (self.shift, "Umschalt"), (self.win, "Win")];
+        let mut parts: Vec<String> = held.iter().filter(|part| part.0).map(|part| part.1.to_owned()).collect();
+        parts.push(key_name(self.key));
+        parts.join(" + ")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scene {
+    pub name: String,
+    /// der neue Hauptmonitor; ohne bleibt es der bisherige
+    pub monitor: Option<Device>,
+    /// die neue Standardausgabe; ohne bleibt es die bisherige
+    pub sound: Option<Device>,
+    pub hotkey: Option<Hotkey>,
+    pub move_windows: bool,
+    pub move_pointer: bool,
+    /// Programm, Verknüpfung oder Adresse wie `steam://…`; leer heißt keines
+    pub program: String,
+    pub arguments: String,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            monitor: None,
+            sound: None,
+            hotkey: None,
+            move_windows: true,
+            move_pointer: true,
+            program: String::new(),
+            arguments: String::new(),
+        }
+    }
+}
+
+impl Scene {
+    /// Gilt sie gerade? Eine Szene, die weder Monitor noch Ton ändert, gilt nie.
+    pub fn is_active(&self, now: &Now) -> bool {
+        let same = |wanted: &Option<Device>, all: &[Device], current: &Option<String>| match wanted {
+            Some(device) => device.find(all).is_some_and(|found| Some(&found.id) == current.as_ref()),
+            None => true,
+        };
+        (self.monitor.is_some() || self.sound.is_some())
+            && same(&self.monitor, &now.monitors, &now.monitor)
+            && same(&self.sound, &now.sounds, &now.sound)
+    }
+
+    /// „spiel“ für `C:\Spiele\spiel.exe`, eine Adresse bleibt ganz
+    pub fn program_name(&self) -> &str {
+        if self.program.contains("://") {
+            return &self.program;
+        }
+        let file = self.program.rsplit(['\\', '/']).next().unwrap_or_default();
+        file.rsplit_once('.').map_or(file, |(name, _)| name)
+    }
+}
+
+/// Was gerade angeschlossen und eingestellt ist.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Now {
+    pub monitors: Vec<Device>,
+    pub sounds: Vec<Device>,
+    /// Kennung des Hauptmonitors
+    pub monitor: Option<String>,
+    /// Kennung der Standardausgabe
+    pub sound: Option<String>,
+}
+
+/// Was das Programm behält. Eigene Felder kommen dazu, ältere Dateien lassen sich trotzdem laden.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Conf {
+    pub scenes: Vec<Scene>,
+    /// hat schon gesagt, dass es im Infobereich weiterläuft
+    pub told_tray: bool,
+    #[serde(flatten)]
+    pub update: update::Settings,
+}
+
+/// Ein Rechteck auf dem Desktop: links, oben, rechts, unten.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Area {
+    pub fn width(self) -> i32 {
+        self.right - self.left
+    }
+
+    pub fn height(self) -> i32 {
+        self.bottom - self.top
+    }
+
+    pub fn center(self) -> (i32, i32) {
+        (self.left + self.width() / 2, self.top + self.height() / 2)
+    }
+
+    pub fn contains(self, (x, y): (i32, i32)) -> bool {
+        (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
+    /// Dieselbe Stelle auf einer anderen Fläche, im selben Verhältnis. So sieht es dort genauso aus, und der Weg zurück
+    /// führt wieder an den alten Platz.
+    pub fn carried(self, from: Area, to: Area) -> Area {
+        let along = |value: i32, from: (i32, i32), to: (i32, i32)| {
+            let share = f64::from(value - from.0) / f64::from((from.1 - from.0).max(1));
+            to.0 + (share * f64::from(to.1 - to.0)).round() as i32
+        };
+        let (across_from, across_to) = ((from.left, from.right), (to.left, to.right));
+        let (down_from, down_to) = ((from.top, from.bottom), (to.top, to.bottom));
+        Area {
+            left: along(self.left, across_from, across_to),
+            top: along(self.top, down_from, down_to),
+            right: along(self.right, across_from, across_to),
+            bottom: along(self.bottom, down_from, down_to),
+        }
+    }
+
+    /// In der Mitte, für Fenster, deren gemerkter Platz nicht auf ihrem Monitor liegt.
+    pub fn middle(self) -> Area {
+        let (x, y) = (self.width() / 6, self.height() / 6);
+        Area { left: self.left + x, top: self.top + y, right: self.right - x, bottom: self.bottom - y }
+    }
+
+    /// Dieselbe Größe um `center` herum, aber möglichst ganz in `within`. Passt es nicht, bleibt oben links zu sehen.
+    pub fn moved(self, center: (i32, i32), within: Area) -> Area {
+        let place = |middle: i32, size: i32, low: i32, high: i32| (middle - size / 2).min(high - size).max(low);
+        let left = place(center.0, self.width(), within.left, within.right);
+        let top = place(center.1, self.height(), within.top, within.bottom);
+        Area { left, top, right: left + self.width(), bottom: top + self.height() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(id: &str, name: &str) -> Device {
+        Device { id: id.into(), name: name.into() }
+    }
+
+    #[test]
+    fn a_device_at_another_port_is_found_by_its_name() {
+        let all = [device("1", "LG"), device("2", "TV"), device("3", "Twin"), device("4", "Twin")];
+        assert_eq!(device("2", "Other name").find(&all), Some(&all[1]));
+        assert_eq!(device("9", "LG").find(&all), Some(&all[0]));
+        // zwei gleiche: lieber keines als das falsche
+        assert_eq!(device("9", "Twin").find(&all), None);
+        assert_eq!(device("9", "Gone").find(&all), None);
+    }
+
+    #[test]
+    fn a_scene_is_active_when_all_it_changes_fits() {
+        let now = Now {
+            monitors: vec![device("1", "LG"), device("2", "TV")],
+            sounds: vec![device("a", "Speakers"), device("b", "TV")],
+            monitor: Some("1".into()),
+            sound: Some("a".into()),
+        };
+        let mut scene = Scene { monitor: Some(device("1", "LG")), ..Default::default() };
+        assert!(scene.is_active(&now));
+        scene.sound = Some(device("b", "TV"));
+        assert!(!scene.is_active(&now));
+        scene.sound = Some(device("a", "Speakers"));
+        assert!(scene.is_active(&now));
+        assert!(!Scene::default().is_active(&now));
+        // ein Gerät, das fehlt, passt auch dann nicht, wenn gar nichts eingestellt ist
+        let gone = Scene { sound: Some(device("x", "Gone")), ..Default::default() };
+        assert!(!gone.is_active(&Now::default()));
+    }
+
+    #[test]
+    fn plain_letters_are_no_hotkeys() {
+        let letter = Hotkey { key: 0x50, ..Default::default() };
+        assert!(!letter.is_usable());
+        assert!(!Hotkey { shift: true, ..letter }.is_usable());
+        assert!(Hotkey { alt: true, ..letter }.is_usable());
+        assert!(Hotkey { key: 0x77, ..Default::default() }.is_usable());
+    }
+
+    #[test]
+    fn a_hotkey_reads_as_on_the_keyboard() {
+        let hotkey = Hotkey { ctrl: true, alt: true, key: 0x50, ..Default::default() };
+        assert_eq!(hotkey.text(|_| "P".into()), "Strg + Alt + P");
+    }
+
+    #[test]
+    fn the_name_of_a_program() {
+        let named = |program: &str| Scene { program: program.into(), ..Default::default() }.program_name().to_owned();
+        assert_eq!(named(r"C:\Spiele\Mein Spiel.v2.exe"), "Mein Spiel.v2");
+        assert_eq!(named("steam://rungameid/1"), "steam://rungameid/1");
+        assert_eq!(named(""), "");
+    }
+
+    #[test]
+    fn older_settings_can_be_loaded() {
+        let conf: Conf = serde_json(r#"{"scenes": [{"name": "TV"}], "update_off": true}"#);
+        assert_eq!(conf.scenes, [Scene { name: "TV".into(), ..Default::default() }]);
+        assert!(conf.update.off && conf.scenes[0].move_windows);
+    }
+
+    /// über die Datei wie im Programm, damit serde_json keine eigene Abhängigkeit wird
+    fn serde_json(text: &str) -> Conf {
+        let file = std::env::temp_dir().join(format!("szenenwechsel-{}.json", std::process::id()));
+        std::fs::write(&file, text).unwrap();
+        let conf = rust_bausteine::settings::load(&file).ok().flatten().unwrap();
+        std::fs::remove_file(file).unwrap();
+        conf
+    }
+
+    const PC: Area = Area { left: 0, top: 0, right: 2560, bottom: 1400 };
+    const TV: Area = Area { left: 5120, top: -300, right: 8960, bottom: 1780 };
+
+    #[test]
+    fn a_window_finds_its_way_back() {
+        let window = Area { left: 100, top: 50, right: 1301, bottom: 933 };
+        let there = window.carried(PC, TV);
+        assert!(TV.contains(there.center()) && there.width() > window.width());
+        assert_eq!(there.carried(TV, PC), window);
+        assert_eq!(PC.carried(PC, TV), TV);
+    }
+
+    #[test]
+    fn a_window_of_fixed_size_stays_inside() {
+        let window = Area { left: 0, top: 0, right: 400, bottom: 300 };
+        let moved = window.moved((8950, 1770), TV);
+        assert_eq!(moved, Area { left: 8560, top: 1480, right: 8960, bottom: 1780 });
+        let huge = Area { left: 0, top: 0, right: 9000, bottom: 300 }.moved(TV.center(), TV);
+        assert_eq!(huge.left, TV.left);
+    }
+}

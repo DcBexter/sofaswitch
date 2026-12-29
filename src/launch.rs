@@ -1,0 +1,101 @@
+//! Startet das Programm einer Szene, wenn es nicht schon läuft.
+use std::path::Path;
+use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, PCWSTR, PWSTR};
+
+/// `program` ist eine Datei oder eine Adresse wie `steam://…`, Windows weiß jeweils, womit sie aufgeht.
+pub fn start(program: &str, arguments: &str) -> Result<(), String> {
+    let is_address = program.contains("://");
+    let path = Path::new(program);
+    if !is_address && !path.exists() {
+        return Err(format!("„{program}“ gibt es nicht mehr."));
+    }
+    if is_running(path) {
+        return Ok(());
+    }
+    // viele Programme suchen ihre Dateien im eigenen Ordner
+    let folder = path.parent().filter(|_| !is_address).map(|folder| HSTRING::from(folder.as_os_str()));
+    let (file, arguments) = (HSTRING::from(program), HSTRING::from(arguments));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // der Thread wartet nicht auf Nachrichten, also erst zurückkehren, wenn alles getan ist
+        fMask: SEE_MASK_NOASYNC,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(arguments.as_ptr()),
+        lpDirectory: folder.as_ref().map_or(PCWSTR::null(), |folder| PCWSTR(folder.as_ptr())),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // SAFETY: alle Texte enden mit 0 und leben länger als der Aufruf
+    match unsafe { ShellExecuteExW(&mut info) } {
+        // Nein auf die Frage nach Administratorrechten ist kein Fehler
+        Err(error) if error.code() != ERROR_CANCELLED.to_hresult() => {
+            Err(format!("„{program}“ ließ sich nicht starten. ({})", error.message()))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn is_running(program: &Path) -> bool {
+    let Some(name) = program.file_name().filter(|_| program.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+    else {
+        return false;
+    };
+    // SAFETY: dwSize sagt, wie groß `entry` ist, und das Handle wird wieder geschlossen
+    unsafe {
+        let Ok(all) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut next = Process32FirstW(all, &mut entry);
+        let mut found = false;
+        while next.is_ok() && !found {
+            let length = entry.szExeFile.iter().position(|sign| *sign == 0).unwrap_or(entry.szExeFile.len());
+            let running = String::from_utf16_lossy(&entry.szExeFile[..length]);
+            // Name gleich, Ordner nicht zu lesen: eher dasselbe Programm als ein anderes
+            found = name.eq_ignore_ascii_case(&running)
+                && path_of(entry.th32ProcessID)
+                    .is_none_or(|path| path.eq_ignore_ascii_case(&program.to_string_lossy()));
+            next = Process32NextW(all, &mut entry);
+        }
+        let _ = CloseHandle(all);
+        found
+    }
+}
+
+fn path_of(process: u32) -> Option<String> {
+    let mut path = vec![0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: `length` nennt den Platz in `path`, und das Handle wird wieder geschlossen
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let read = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(handle);
+        read.ok()?;
+    }
+    Some(String::from_utf16_lossy(&path[..length as usize]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_itself_running() {
+        let own = std::env::current_exe().unwrap();
+        assert!(is_running(&own));
+        assert!(!is_running(&Path::new(r"C:\anderswo").join(own.file_name().unwrap())));
+        assert!(!is_running(Path::new("steam://rungameid/1")));
+    }
+
+    #[test]
+    fn a_missing_program_is_named() {
+        assert!(start(r"C:\fehlt\nicht da.exe", "").unwrap_err().contains("nicht da.exe"));
+    }
+}
