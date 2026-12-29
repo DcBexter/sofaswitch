@@ -5,6 +5,7 @@
 //! dabei selbst verschiebt, ist kein Verlass.
 use crate::display::{Screen, area, main_screen, screen, screens};
 use crate::scene::Area;
+use std::sync::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
@@ -33,6 +34,28 @@ struct Window {
     screen: Screen,
     rect: Area,
     placement: WINDOWPLACEMENT,
+}
+
+/// Wo ein Fenster stand, bevor es mit umzog. Auf einem Fernseher mit starker Skalierung stößt manches an seine
+/// Mindestgröße. Rechnete der Weg zurück mit dieser Größe, würde es mit jedem Wechsel größer.
+struct Origin {
+    handle: isize,
+    screen: Screen,
+    rect: Area,
+    /// wo es nach dem Umzug stand
+    arrived: Area,
+}
+
+static ORIGINS: Mutex<Vec<Origin>> = Mutex::new(Vec::new());
+
+impl Origin {
+    /// Der alte Platz, falls das Fenster dorthin zurückkehrt und seitdem niemand es bewegt hat.
+    fn back(&self, handle: isize, now: Area, to: &Screen) -> Option<Area> {
+        let (old, new) = (self.screen.whole, to.whole);
+        let is_same = self.handle == handle && self.arrived == now && self.screen.gdi == to.gdi;
+        // mit einer anderen Auflösung passt der alte Platz nicht mehr
+        (is_same && (old.width(), old.height()) == (new.width(), new.height())).then(|| self.rect.carried(old, new))
+    }
 }
 
 pub struct Windows {
@@ -123,6 +146,8 @@ impl Windows {
     /// Nach dem Wechsel. Ohne `along` bleibt jedes Fenster auf seinem Monitor.
     pub fn place(&self, along: bool) {
         let (screens, Some(new_main)) = (screens(), main_screen()) else { return };
+        let mut origins = ORIGINS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut moved = Vec::new();
         let mut raised = false;
         // von unten nach oben: Maximieren holt ein Fenster nach vorn, so bleibt die Reihenfolge
         for window in self.all.iter().rev() {
@@ -136,7 +161,21 @@ impl Windows {
             if let Some(to) = to
                 && unsafe { IsWindow(Some(window.handle)) }.as_bool()
             {
-                raised |= window.place(to);
+                let id = window.handle.0 as isize;
+                raised |= window.place(to, origins.iter().find_map(|origin| origin.back(id, window.rect, to)));
+                if to.gdi != window.screen.gdi {
+                    moved.push(window);
+                }
+            }
+        }
+        // SAFETY: nur eine Abfrage
+        origins.retain(|origin| unsafe { IsWindow(Some(HWND(origin.handle as *mut _))) }.as_bool());
+        // erst jetzt, wenn alle Fenster ihre Größe angepasst haben
+        for window in moved {
+            let handle = window.handle.0 as isize;
+            origins.retain(|origin| origin.handle != handle);
+            if let Some(arrived) = rect(window.handle).filter(|_| window.state == State::Normal) {
+                origins.push(Origin { handle, screen: window.screen.clone(), rect: window.rect, arrived });
             }
         }
         if raised && !self.front.is_invalid() {
@@ -149,10 +188,10 @@ impl Windows {
 impl Window {
     /// Sagt, ob das Fenster dabei nach vorn gekommen ist. Fenster von Programmen mit Administratorrechten lässt Windows
     /// nicht verschieben, die bleiben, wo sie sind.
-    fn place(&self, to: &Screen) -> bool {
+    fn place(&self, to: &Screen, back: Option<Area>) -> bool {
         match self.state {
             State::Normal => {
-                self.place_normal(to);
+                self.place_normal(to, back);
                 false
             }
             // Windows hat es schon selbst richtig gemacht
@@ -169,10 +208,12 @@ impl Window {
         }
     }
 
-    fn place_normal(&self, to: &Screen) {
+    fn place_normal(&self, to: &Screen, back: Option<Area>) {
         // zweimal: Kommt ein Fenster auf einen Monitor mit anderer Skalierung, ändert es danach selbst seine Größe
         for _ in 0..2 {
-            let wanted = if self.rect == self.screen.whole {
+            let wanted = if let Some(back) = back {
+                back
+            } else if self.rect == self.screen.whole {
                 to.whole // Vollbild ohne Rahmen, etwa ein Spiel
             } else {
                 self.rect.carried(self.screen.work, to.work)
@@ -216,5 +257,28 @@ pub fn pointer_to_main() {
         let (x, y) = main.whole.center();
         // SAFETY: ohne Zeiger
         let _ = unsafe { SetCursorPos(x, y) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_only_goes_back_when_nobody_has_moved_it() {
+        let screen = |gdi: &str, left: i32, width: i32| {
+            let whole = Area { left, top: 0, right: left + width, bottom: 1440 };
+            Screen { gdi: gdi.into(), whole, work: whole }
+        };
+        let small = Area { left: 100, top: 100, right: 500, bottom: 400 };
+        let arrived = Area { left: 150, top: 150, right: 1100, bottom: 800 };
+        let origin = Origin { handle: 7, screen: screen("PC", 0, 2560), rect: small, arrived };
+        // Der Monitor liegt inzwischen woanders, der Platz darauf bleibt derselbe
+        let there = Area { left: 1100, right: 1500, ..small };
+        assert_eq!(origin.back(7, arrived, &screen("PC", 1000, 2560)), Some(there));
+        assert_eq!(origin.back(8, arrived, &screen("PC", 0, 2560)), None);
+        assert_eq!(origin.back(7, small, &screen("PC", 0, 2560)), None);
+        assert_eq!(origin.back(7, arrived, &screen("TV", 0, 2560)), None);
+        assert_eq!(origin.back(7, arrived, &screen("PC", 0, 1920)), None);
     }
 }
