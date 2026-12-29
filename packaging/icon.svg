@@ -6,15 +6,15 @@
 <clipPath id="bar"><path d="M118 171V155A6 6 0 0 1 124 149H226A6 6 0 0 1 232 155V171Z"/></clipPath>
 </defs>
 <rect width="256" height="256" rx="52" fill="#0b1630"/>
-<rect x="29.5" y="31.5" width="103" height="65" rx="8" fill="url(#blau)" stroke="#1f7cf0" stroke-width="11"/>
-<path d="M70 101H92L95 112H102A5 5 0 0 1 107 117V121H55V117A5 5 0 0 1 60 112H67Z" fill="#1f7cf0"/>
+<rect x="29.5" y="31.5" width="103" height="65" rx="8" fill="none" stroke="#2f95ff" stroke-width="11"/>
+<path d="M70 101H92L95 112H102A5 5 0 0 1 107 117V121H55V117A5 5 0 0 1 60 112H67Z" fill="#2f95ff"/>
 <g fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round">
 <path d="M155 38C179 41 195 52 203 70"/>
 <path d="M95 220C71 215 55 200 48 178"/>
 </g>
 <path d="M211 97L185 78L220 66Z" fill="#fff"/>
 <path d="M42 151L66 172L32 182Z" fill="#fff"/>
-<rect x="123.5" y="165.5" width="103" height="65" rx="8" fill="url(#gelb)" stroke="#f5821f" stroke-width="11"/>
-<g clip-path="url(#bar)"><rect x="118" y="149" width="114" height="22" fill="#f5821f"/><path d="M106 171L120 149H134L120 171ZM134 171L148 149H162L148 171ZM162 171L176 149H190L176 171ZM190 171L204 149H218L204 171ZM218 171L232 149H246L232 171Z" fill="#fff"/></g>
-<g transform="rotate(-10 121 145)" clip-path="url(#arm)"><rect x="118" y="126" width="114" height="19" fill="#f5821f"/><path d="M106 145L118 126H132L120 145ZM134 145L146 126H160L148 145ZM162 145L174 126H188L176 145ZM190 145L202 126H216L204 145ZM218 145L230 126H244L232 145Z" fill="#fff"/></g>
+<rect x="123.5" y="165.5" width="103" height="65" rx="8" fill="none" stroke="#ff9f2e" stroke-width="11"/>
+<g clip-path="url(#bar)"><rect x="118" y="149" width="114" height="22" fill="#ff9f2e"/><path d="M106 171L120 149H134L120 171ZM134 171L148 149H162L148 171ZM162 171L176 149H190L176 171ZM190 171L204 149H218L204 171ZM218 171L232 149H246L232 171Z" fill="#fff"/></g>
+<g transform="rotate(-10 121 145)" clip-path="url(#arm)"><rect x="118" y="126" width="114" height="19" fill="#ff9f2e"/><path d="M106 145L118 126H132L120 145ZM134 145L146 126H160L148 145ZM162 145L174 126H188L176 145ZM190 145L202 126H216L204 145ZM218 145L230 126H244L232 145Z" fill="#fff"/></g>
 </svg>
