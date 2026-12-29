@@ -55,6 +55,7 @@ $new = (Get-ChildItem $dir -Recurse).FullName | Where-Object { $_ -notin $before
 if ($new) { throw "Neben dem Programm entstanden: $new" }
 
 # das Entfernen beendet das laufende Programm und nimmt es aus dem Autostart
+if (!(Test-Path $run)) { $null = New-Item $run } # fehlt in frischen Windows-Profilen
 Set-ItemProperty $run Szenenwechsel "`"$exe`" --hidden"
 Uninstall
 if (!$app.WaitForExit(5000)) { throw 'Läuft nach dem Entfernen weiter' }
