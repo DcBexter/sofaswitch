@@ -92,7 +92,7 @@ impl App {
         // was vor dem Öffnen war, stand schon im Infobereich
         shared.take_report();
         shared.window_is(ctx);
-        let watch = picture.is_none().then(|| Watch::start(ctx, watch::look));
+        let watch = picture.is_none().then(|| Watch::start(ctx, watch::LOOK_AGAIN, watch::look));
         let first = watch.as_ref().and_then(Watch::first);
         let mut app = Self {
             shared,

@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 /// So oft sieht das Fenster von selbst nach.
-const LOOK_AGAIN: Duration = Duration::from_secs(2);
+pub const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
 pub struct Seen {
     pub now: Now,
@@ -25,17 +25,20 @@ pub struct Watch {
 }
 
 impl Watch {
-    pub fn start(ctx: &egui::Context, look: impl Fn() -> Seen + Send + 'static) -> Self {
+    pub fn start(ctx: &egui::Context, every: Duration, look: impl Fn() -> Seen + Send + 'static) -> Self {
         let ((orders, wanted), (found, seen)) = (channel::<u64>(), channel());
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             sound::set_up_thread();
-            let mut order = 0;
+            let (mut order, mut is_awaited) = (0, true);
             while found.send((order, look())).is_ok() {
-                ctx.request_repaint();
-                match wanted.recv_timeout(LOOK_AGAIN) {
-                    Ok(new) => order = wanted.try_iter().last().unwrap_or(new),
-                    Err(RecvTimeoutError::Timeout) => {}
+                // Was das Fenster nicht bestellt hat, holt es sich mit dem nächsten Bild.
+                if is_awaited {
+                    ctx.request_repaint();
+                }
+                match wanted.recv_timeout(every) {
+                    Ok(new) => (order, is_awaited) = (wanted.try_iter().last().unwrap_or(new), true),
+                    Err(RecvTimeoutError::Timeout) => is_awaited = false,
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
@@ -83,7 +86,7 @@ mod tests {
     #[test]
     fn a_query_that_hangs_holds_nobody() {
         let (answer, waits) = channel();
-        let watch = Watch::start(&egui::Context::default(), move || waits.recv().unwrap());
+        let watch = Watch::start(&egui::Context::default(), LOOK_AGAIN, move || waits.recv().unwrap());
         let started = Instant::now();
         assert!(watch.first().is_none() && watch.take().is_none());
         assert!(started.elapsed() < Duration::from_secs(2));
@@ -91,10 +94,35 @@ mod tests {
         assert!(watch.first().is_some_and(|seen| seen.autostart));
     }
 
+    /// Jedes Bild kostet Strom. Eine Abfrage nebenbei löst deshalb keines aus, eine bestellte schon.
+    #[test]
+    fn only_an_ordered_query_draws_at_once() {
+        let ctx = egui::Context::default();
+        let (looked, looks) = channel();
+        let mut watch = Watch::start(&ctx, Duration::from_millis(10), move || {
+            looked.send(()).unwrap();
+            seen(true)
+        });
+        let wait = |times: usize| looks.iter().take(times).count();
+        wait(3);
+        while ctx.has_requested_repaint() {
+            // egui besteht darauf, dass jemand die Texturen abholt
+            ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        }
+        wait(looks.try_iter().count() + 3);
+        assert!(!ctx.has_requested_repaint());
+        watch.look_now();
+        let until = Instant::now() + Duration::from_secs(10);
+        while !ctx.has_requested_repaint() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn what_was_seen_before_a_change_does_not_count() {
         let (answer, waits) = channel();
-        let mut watch = Watch::start(&egui::Context::default(), move || waits.recv().unwrap());
+        let mut watch = Watch::start(&egui::Context::default(), LOOK_AGAIN, move || waits.recv().unwrap());
         watch.look_now();
         answer.send(seen(false)).unwrap();
         answer.send(seen(true)).unwrap();
