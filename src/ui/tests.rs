@@ -325,6 +325,8 @@ fn saving_keeps_a_yes_that_came_in_between() {
     click(&mut window, "Speichern");
     let scene = window.state().shared.conf().scenes[1].clone();
     assert!(scene.kept && scene.name == "Sofa");
+    // so kennt der Desktop unter Wayland ihr Tastenkürzel weiter
+    assert_eq!(scene.hotkey_id, "Wohnzimmer");
     // eine andere Anordnung muss sich erst bewähren
     edit(&mut window, 1);
     window.state_mut().draft.as_mut().unwrap().scene.layout[0].area.left += 100;

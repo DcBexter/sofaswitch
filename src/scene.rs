@@ -75,6 +75,8 @@ pub struct Scene {
     /// die neue Standardausgabe; ohne bleibt es die bisherige
     pub sound: Option<Device>,
     pub hotkey: Option<Hotkey>,
+    /// ihr Eintrag in [`hotkey_ids`], bevor sie einen anderen Namen bekam; leer heißt wie der Name
+    pub hotkey_id: String,
     pub move_windows: bool,
     pub move_pointer: bool,
     /// wechselt von selbst, sobald dieser Controller angeht
@@ -97,6 +99,7 @@ impl Default for Scene {
             kept: false,
             sound: None,
             hotkey: None,
+            hotkey_id: String::new(),
             move_windows: true,
             move_pointer: true,
             controller: None,
@@ -155,6 +158,25 @@ impl Scene {
         let file = self.program.rsplit(['\\', '/']).next().unwrap_or_default();
         file.rsplit_once('.').map_or(file, |(name, _)| name)
     }
+}
+
+/// Woran sich das Tastenkürzel jeder Szene erkennen lässt, auch wenn sie später anders heißt: Unter Wayland fragte der
+/// Desktop sonst noch einmal, und das Kürzel wäre schon vergeben. Wollen mehrere denselben Namen, bekommt ihn die, die ihn
+/// schon hatte, sonst die erste, und die anderen eine Nummer dazu.
+pub fn hotkey_ids(scenes: &[Scene]) -> Vec<String> {
+    let wanted = |scene: &Scene| if scene.hotkey_id.is_empty() { &scene.name } else { &scene.hotkey_id }.clone();
+    let rank = |at: usize| (scenes[at].hotkey_id.is_empty(), at);
+    let mut all: Vec<String> = Vec::new();
+    for (at, scene) in scenes.iter().enumerate() {
+        let plain = wanted(scene);
+        let is_first = !(0..scenes.len()).any(|other| rank(other) < rank(at) && wanted(&scenes[other]) == plain);
+        // eine andere Szene kann schon so heißen
+        let is_used = |id: &String| all.contains(id) || scenes.iter().any(|other| *id == wanted(other));
+        let numbered = || (2..).map(|number| format!("{plain}-{number}")).find(|id| !is_used(id));
+        let number = if is_first { None } else { numbered() };
+        all.push(number.unwrap_or(plain));
+    }
+    all
 }
 
 /// Der Sofamodus von Steam: Adresse und Beschriftung.
@@ -280,6 +302,22 @@ impl Area {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_with_a_new_name_keeps_its_hotkey() {
+        let named = |name: &str| Scene { name: name.into(), ..Default::default() };
+        // beide heißen gleich, und eine davon bekommt deshalb einen anderen Namen
+        for (renamed, ids) in [(0, ["TV", "TV-2"]), (1, ["TV", "TV-2"])] {
+            let mut scenes = vec![named("TV"), named("TV")];
+            assert_eq!(hotkey_ids(&scenes), ids);
+            scenes[renamed].hotkey_id = hotkey_ids(&scenes)[renamed].clone();
+            scenes[renamed].name = "Sofa".into();
+            assert_eq!(hotkey_ids(&scenes), ids);
+        }
+        // eine neue mit dem alten Namen nimmt ihn ihr nicht weg, auch nicht weiter oben
+        let renamed = Scene { hotkey_id: "TV".into(), ..named("Sofa") };
+        assert_eq!(hotkey_ids(&[named("TV"), renamed]), ["TV-2", "TV"]);
+    }
 
     #[test]
     fn a_tv_that_is_off_may_bring_its_sound() {

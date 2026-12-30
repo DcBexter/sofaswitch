@@ -1,7 +1,7 @@
 //! Tastenkürzel unter Wayland. Dort vergibt sie der Desktop, das Programm schlägt nur welche vor und erfährt, wenn eines
 //! gedrückt wurde (`GlobalShortcuts`, gibt es in KDE Plasma und in GNOME ab 48).
 use super::{bus, keys};
-use crate::scene::Scene;
+use crate::scene::{Scene, hotkey_ids};
 use crate::text::{t, tf};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -39,21 +39,9 @@ pub fn is_there() -> bool {
 /// So lange darf der Dialog des Desktops offen bleiben.
 const ANSWERS: Duration = Duration::from_secs(300);
 
-/// Unter diesem Namen merkt sich der Desktop das Tastenkürzel jeder Szene. Heißen mehrere gleich, bekommt nur die erste
-/// den einfachen Namen, die anderen eine Nummer dazu.
+/// Unter diesem Namen merkt sich der Desktop das Tastenkürzel jeder Szene.
 fn ids(scenes: &[Scene]) -> Vec<String> {
-    let mut all: Vec<String> = Vec::new();
-    for (at, scene) in scenes.iter().enumerate() {
-        let plain = format!("scene-{}", scene.name);
-        let is_first = !scenes[..at].iter().any(|other| other.name == scene.name);
-        // eine andere Szene kann schon so heißen
-        let is_used =
-            |id: &String| all.contains(id) || scenes.iter().any(|other| *id == format!("scene-{}", other.name));
-        let numbered = || (2..).map(|number| format!("{plain}-{number}")).find(|id| !is_used(id));
-        let id = if is_first { None } else { numbered() };
-        all.push(id.unwrap_or(plain));
-    }
-    all
+    hotkey_ids(scenes).iter().map(|id| format!("scene-{id}")).collect()
 }
 
 /// Die Antwort auf eine Anfrage kommt als Signal, manchmal erst, wenn jemand einen Dialog beantwortet hat.

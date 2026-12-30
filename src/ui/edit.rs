@@ -1,7 +1,7 @@
 //! Der Dialog, in dem eine Szene entsteht.
 use super::{App, Leaving, scrolled, warning, wrapped_checkbox};
 use crate::controller::{self, Wanted, button};
-use crate::scene::{Device, Hotkey, Limits, Now, Scene, big_picture};
+use crate::scene::{Device, Hotkey, Limits, Now, Scene, big_picture, hotkey_ids};
 use crate::system::{self, keys};
 use crate::text::{t, tf};
 use crate::{arrange, layout};
@@ -115,11 +115,15 @@ impl App {
         scene.program = scene.program.trim().trim_matches('"').to_owned();
         {
             let scenes = &mut self.shared.conf().scenes;
-            match index.and_then(|index| scenes.get_mut(index)) {
-                Some(old) => {
+            let ids = hotkey_ids(scenes);
+            match index.and_then(|index| scenes.get_mut(index).zip(ids.into_iter().nth(index))) {
+                Some((old, id)) => {
                     // Eine andere Anordnung muss sich erst wieder bewähren. Das Ja kann gekommen sein, während der Dialog
                     // offen war.
                     scene.kept = old.kept && scene.is_arranged_like(old);
+                    if scene.name != old.name && scene.hotkey_id.is_empty() {
+                        scene.hotkey_id = id;
+                    }
                     *old = scene;
                 }
                 None => {
