@@ -637,6 +637,48 @@ mod tests {
         });
     }
 
+    /// Das Programm will schon enden, wenn die Frage erst beginnt.
+    #[test]
+    fn who_quits_is_not_asked_anymore() {
+        let (shared, started) = (shared(&[]), Instant::now());
+        shared.closing.store(true, Relaxed);
+        assert!(!shared.ask() && started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Der Wechsel wartet noch auf den Ton.
+    #[test]
+    fn whoever_quits_does_not_get_the_program_anymore() {
+        let game = Scene { sound: Some(device("Gone")), program: "game".into(), ..kept() };
+        let (machine, shared) = (Fake::new(), shared(&[]));
+        machine.set(|state| state.stands_still = true);
+        std::thread::scope(|threads| {
+            let done = threads.spawn(|| shared.now_to(&machine, &game));
+            while machine.on() != ["TV"] {
+                std::thread::yield_now();
+            }
+            shared.wind_up();
+            done.join().unwrap();
+        });
+        assert_eq!(machine.set(|state| state.started.clone()), [""; 0]);
+    }
+
+    /// Nach einem Nein wartet niemand mehr auf den Ton des Fernsehers.
+    #[test]
+    fn a_no_does_not_wait_for_the_sound() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        machine.set(|state| (state.stands_still, state.now.sounds) = (true, vec![device("Speakers")]));
+        shared.asked(&machine, &tv(), |question| {
+            let started = Instant::now();
+            question.answer.send(false).unwrap();
+            while machine.on() != ALL && started.elapsed() < Duration::from_secs(5) {
+                std::thread::yield_now();
+            }
+            let is_back = machine.on() == ALL;
+            machine.set(|state| state.stands_still = false);
+            assert!(is_back);
+        });
+    }
+
     #[test]
     fn a_way_back_that_fails_is_told() {
         let (machine, shared) = (Fake::new(), shared(&[tv()]));

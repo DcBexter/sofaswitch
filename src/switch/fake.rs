@@ -12,6 +12,8 @@ pub struct State {
     /// die Anordnung, die auch nach einem Neustart gilt
     pub saved: Vec<Monitor>,
     pub clock: Duration,
+    /// Die Zeit steht, egal wie lange der Wechsel wartet.
+    pub stands_still: bool,
     /// So oft lassen sich die Monitore ab jetzt nicht lesen.
     pub unreadable: u32,
     /// Warum der Ton nicht zu lesen ist.
@@ -42,6 +44,7 @@ impl Fake {
             saved: now.monitors.clone(),
             now,
             clock: Duration::ZERO,
+            stands_still: false,
             unreadable: 0,
             no_sound: None,
             answers: VecDeque::new(),
@@ -134,7 +137,7 @@ impl Machine for Fake {
     }
 
     fn wait(&self, time: Duration) {
-        self.set(|state| state.clock += time);
+        self.set(|state| state.clock += if state.stands_still { Duration::ZERO } else { time });
         std::thread::yield_now();
     }
 }
