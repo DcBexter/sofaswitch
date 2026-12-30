@@ -173,17 +173,20 @@ extern "C" fn told_to_end(_: i32) {
     }
 }
 
-/// Beim Abmelden schickt das System SIGTERM. KDE merkt sich jede Anordnung sofort, deshalb muss eine, die noch niemand
+/// Beim Abmelden schickt das System SIGTERM, Strg + C im Terminal SIGINT. KDE merkt sich jede Anordnung sofort, deshalb muss eine, die noch niemand
 /// bestätigt hat, vorher wieder weg.
 fn quit_on_signal(shared: &'static Shared) {
+    const SIGINT: i32 = 2;
     const SIGTERM: i32 = 15;
     unsafe extern "C" {
         fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
     }
     let Ok((mut woken, wake)) = std::io::pipe() else { return };
     let _ = WAKE.set(wake);
-    // SAFETY: `told_to_end` passt zur erwarteten Signatur und tut nur, was in einem Signal erlaubt ist
-    unsafe { signal(SIGTERM, told_to_end) };
+    for number in [SIGINT, SIGTERM] {
+        // SAFETY: `told_to_end` passt zur erwarteten Signatur und tut nur, was in einem Signal erlaubt ist
+        unsafe { signal(number, told_to_end) };
+    }
     std::thread::spawn(move || {
         if woken.read_exact(&mut [0]).is_err() {
             return;

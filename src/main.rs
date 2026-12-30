@@ -25,7 +25,7 @@ use layout::Monitor;
 use rust_bausteine::settings;
 use rust_bausteine::update::{Program, TEXTS};
 use scene::{Area, Conf, Device, Hotkey, Now, Scene};
-use shared::Shared;
+use shared::{End, Shared};
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
@@ -290,6 +290,7 @@ fn stay(file: PathBuf, is_hidden: bool) {
         let _ = open.send(());
     }
     let shared = Shared::new(file, conf, open);
+    let _end = End(shared);
     shared.start();
     // ohne Infobereich wäre das Programm nach dem Schließen nicht mehr zu erreichen
     while wanted.recv().is_ok() {
@@ -299,7 +300,6 @@ fn stay(file: PathBuf, is_hidden: bool) {
         }
         shared.tell_it_stays();
     }
-    shared.remove_icon();
 }
 
 /// Öffnet das Fenster und kehrt zurück, wenn es zu ist.

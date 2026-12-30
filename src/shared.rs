@@ -95,6 +95,16 @@ struct Follow {
     over: Option<Scene>,
 }
 
+/// Gehört dem Thread mit dem Fenster und endet mit ihm: nach einem Update, ohne Infobereich und auch nach einem Fehler.
+pub struct End<'a>(pub &'a Shared);
+
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        self.0.wind_up();
+        self.0.remove_icon();
+    }
+}
+
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
 /// Eine Panik in einem Thread soll die anderen nicht mitreißen.
@@ -568,6 +578,20 @@ mod tests {
         // danach beginnt nichts mehr
         shared.now_to(&machine, &kept());
         assert_eq!(machine.on(), ALL);
+    }
+
+    /// Die neue Version läuft schon, oder das Fenster ist abgestürzt.
+    #[test]
+    fn the_end_of_the_window_thread_brings_the_old_picture_back_too() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        shared.asked(&machine, &tv(), |_| {
+            let crash = catch_unwind(AssertUnwindSafe(|| {
+                let _end = End(&shared);
+                panic!("Absturz des Fensters, gewollt");
+            }));
+            assert!(crash.is_err());
+            assert_eq!((machine.on(), shared.switching()), (ALL.map(String::from).to_vec(), None));
+        });
     }
 
     #[test]
