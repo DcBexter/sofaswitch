@@ -1,0 +1,126 @@
+//! Ein ausgedachter Rechner für die Tests. Seine Zeit vergeht nur, wenn der Wechsel wartet.
+use super::Machine;
+use crate::layout::{Monitor, tests::home};
+use crate::scene::{Device, Now};
+use crate::shared::lock;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+pub struct State {
+    pub now: Now,
+    /// die Anordnung, die auch nach einem Neustart gilt
+    pub saved: Vec<Monitor>,
+    pub clock: Duration,
+    /// So oft lassen sich die Monitore ab jetzt nicht lesen.
+    pub unreadable: u32,
+    /// Warum der Ton nicht zu lesen ist.
+    pub no_sound: Option<String>,
+    /// Was die nächsten Umschaltungen ergeben; danach klappt jede.
+    pub answers: VecDeque<Result<(), String>>,
+    pub panics: bool,
+    pub started: Vec<String>,
+}
+
+pub struct Fake {
+    start: Instant,
+    state: Mutex<State>,
+}
+
+pub fn device(name: &str) -> Device {
+    Device { id: name.into(), name: name.into() }
+}
+
+impl Fake {
+    /// Drei Monitore, alle an, und der Ton kommt aus den Lautsprechern.
+    pub fn new() -> Self {
+        let sounds = vec![device("Speakers"), device("TV sound")];
+        let now = Now { monitors: home(), sounds, sound: Some("Speakers".into()), controllers: Vec::new() };
+        let state = State {
+            saved: now.monitors.clone(),
+            now,
+            clock: Duration::ZERO,
+            unreadable: 0,
+            no_sound: None,
+            answers: VecDeque::new(),
+            panics: false,
+            started: Vec::new(),
+        };
+        Fake { start: Instant::now(), state: Mutex::new(state) }
+    }
+
+    pub fn set<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
+        change(&mut lock(&self.state))
+    }
+
+    /// Die Monitore, die an sind.
+    pub fn on(&self) -> Vec<String> {
+        self.set(|state| on(&state.now.monitors))
+    }
+}
+
+fn on(all: &[Monitor]) -> Vec<String> {
+    all.iter().filter(|monitor| monitor.on).map(|monitor| monitor.device.name.clone()).collect()
+}
+
+impl Machine for Fake {
+    type Windows = ();
+
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        self.set(|state| {
+            if state.unreadable > 0 {
+                state.unreadable -= 1;
+                return Err("unreadable".into());
+            }
+            Ok(state.now.monitors.clone())
+        })
+    }
+
+    fn arrange(&self, _: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
+        self.set(|state| {
+            state.answers.pop_front().unwrap_or(Ok(()))?;
+            state.now.monitors = wanted.to_vec();
+            state.saved = wanted.to_vec();
+            Ok(())
+        })
+    }
+
+    fn windows(&self) {}
+
+    fn place(&self, (): &(), _: bool) {
+        assert!(!self.set(|state| std::mem::take(&mut state.panics)), "Panik mitten im Wechsel, gewollt");
+    }
+
+    fn pointer_to_main(&self) {}
+
+    fn sounds(&self) -> Result<Vec<Device>, String> {
+        self.set(|state| state.no_sound.clone().map_or(Ok(state.now.sounds.clone()), Err))
+    }
+
+    fn sound(&self) -> Option<String> {
+        self.set(|state| state.now.sound.clone().filter(|_| state.no_sound.is_none()))
+    }
+
+    fn make_current(&self, sound: &Device) -> Result<(), String> {
+        self.set(|state| state.now.sound = Some(sound.id.clone()));
+        Ok(())
+    }
+
+    fn controllers(&self) -> Vec<Device> {
+        self.set(|state| state.now.controllers.clone())
+    }
+
+    fn start(&self, program: &str, _: &str) -> Result<(), String> {
+        self.set(|state| state.started.push(program.into()));
+        Ok(())
+    }
+
+    fn time(&self) -> Instant {
+        self.start + self.set(|state| state.clock)
+    }
+
+    fn wait(&self, time: Duration) {
+        self.set(|state| state.clock += time);
+        std::thread::yield_now();
+    }
+}

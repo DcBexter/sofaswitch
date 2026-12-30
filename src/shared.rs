@@ -2,8 +2,8 @@
 //! Den Infobereich selbst und die Tastenkürzel ergänzt `system::tray`.
 use crate::controller::{Hold, Leave, Watch, scenes_for};
 use crate::scene::{Conf, Device, Scene};
-use crate::switch;
-use crate::system::{controllers, sound, tray::Tray};
+use crate::switch::{self, Computer, Machine};
+use crate::system::{controllers, tray::Tray};
 use crate::text::t;
 use rust_bausteine::settings;
 use std::path::PathBuf;
@@ -74,6 +74,13 @@ pub fn look_for_updates() -> &'static str {
     t("Nach Updates suchen", "Look for updates")
 }
 
+/// Was der Thread für die Controller von einem Blick zum nächsten behält.
+#[derive(Default)]
+struct Follow {
+    watch: Watch,
+    leave: Leave,
+}
+
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
 /// Eine Panik in einem Thread soll die anderen nicht mitreißen.
@@ -84,7 +91,11 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Shared {
     /// Aus dem Thread, dem das Fenster gehört. Über `open` bittet der Infobereich um das Fenster.
     pub fn new(file: PathBuf, conf: Conf, open: Sender<()>) -> &'static Self {
-        SHARED.get_or_init(|| Shared {
+        SHARED.get_or_init(|| Self::build(file, conf, open))
+    }
+
+    fn build(file: PathBuf, conf: Conf, open: Sender<()>) -> Self {
+        Shared {
             file,
             conf: Mutex::new(conf),
             taken: Mutex::default(),
@@ -104,7 +115,7 @@ impl Shared {
             open,
             work: OnceLock::new(),
             tray: Tray::new(),
-        })
+        }
     }
 
     #[cfg(windows)]
@@ -208,9 +219,9 @@ impl Shared {
     }
 
     /// Wechselt zu der einen Szene, die passt. Bei mehreren fragt das Fenster, welche.
-    fn offer(&self, scenes: Vec<Scene>, controller: Option<Device>) {
+    fn offer(&self, machine: &impl Machine, scenes: Vec<Scene>, controller: Option<Device>) {
         if let [scene] = scenes.as_slice() {
-            if !scene.is_active(&switch::now()) {
+            if !scene.is_active(&switch::look(machine)) {
                 self.switch(scene.clone());
             }
         } else if !scenes.is_empty() {
@@ -219,35 +230,67 @@ impl Shared {
         }
     }
 
+    /// Ein Auftrag aus [`Self::switch`].
+    fn carry_out(&self, machine: &impl Machine, scene: &Scene) {
+        let now = switch::look(machine);
+        // War es der Stand einer Szene, gehört auf dem Weg zurück auch ihr Programm dazu, etwa um Steam Big Picture zu
+        // schließen.
+        let was = self.conf().scenes.iter().find(|scene| scene.is_active(&now)).cloned();
+        let mut before = switch::as_scene(now);
+        if let Some(was) = was {
+            (before.name, before.program, before.arguments) = (was.name, was.program, was.arguments);
+        }
+        let mut is_seen = false;
+        let problems = switch::to(machine, scene, || {
+            is_seen = self.ask();
+            is_seen
+        });
+        if is_seen {
+            self.set_kept(scene);
+        }
+        let now = switch::look(machine);
+        if !before.is_active(&now) {
+            *lock(&self.before) = Some(before);
+        }
+        *lock(&self.running) = Some(scene.clone()).filter(|scene| scene.is_active(&now));
+        self.pending.fetch_sub(1, Relaxed);
+        *lock(&self.report) = Some(Report { scene: scene.name.clone(), problems });
+        self.done();
+    }
+
     /// Szenen, die ein Controller startet und beendet.
-    fn watch_controllers(&self) {
-        let (mut watch, mut leave) = (Watch::default(), Leave::default());
+    fn watch_controllers(&self, machine: &impl Machine) {
+        let mut follow = Follow::default();
         loop {
-            std::thread::sleep(Duration::from_secs(2));
-            let scenes = self.conf().scenes.clone();
-            if !scenes.iter().any(|scene| scene.controller.is_some()) {
-                (watch, leave) = Default::default();
-                continue;
-            }
-            let (present, now) = (controllers::all(), Instant::now());
-            let is_gone = |device: &Device| !present.iter().any(|other| other.id == device.id);
-            lock(&self.choice).take_if(|choice| choice.controller.as_ref().is_some_and(is_gone));
-            let new = watch.look(&present, now);
-            for device in new.into_iter().filter(|_| !self.paused.load(Relaxed)) {
-                self.offer(scenes_for(&device, &scenes).into_iter().cloned().collect(), Some(device));
-            }
-            let running = lock(&self.running).clone();
-            // wer inzwischen selbst etwas umgestellt hat, will nicht zurück
-            if leave.is_over(running.as_ref(), &present, now)
-                && running.is_some_and(|scene| scene.is_active(&switch::now()))
-            {
-                self.undo();
-            }
+            machine.wait(Duration::from_secs(2));
+            self.follow_controllers(machine, &mut follow);
+        }
+    }
+
+    fn follow_controllers(&self, machine: &impl Machine, Follow { watch, leave }: &mut Follow) {
+        let scenes = self.conf().scenes.clone();
+        if !scenes.iter().any(|scene| scene.controller.is_some()) {
+            (*watch, *leave) = Default::default();
+            return;
+        }
+        let (present, now) = (machine.controllers(), machine.time());
+        let is_gone = |device: &Device| !present.iter().any(|other| other.id == device.id);
+        lock(&self.choice).take_if(|choice| choice.controller.as_ref().is_some_and(is_gone));
+        let new = watch.look(&present, now);
+        for device in new.into_iter().filter(|_| !self.paused.load(Relaxed)) {
+            self.offer(machine, scenes_for(&device, &scenes).into_iter().cloned().collect(), Some(device));
+        }
+        let running = lock(&self.running).clone();
+        // wer inzwischen selbst etwas umgestellt hat, will nicht zurück
+        if leave.is_over(running.as_ref(), &present, now)
+            && running.is_some_and(|scene| scene.is_active(&switch::look(machine)))
+        {
+            self.undo();
         }
     }
 
     /// Tasten auf dem Controller, für Szenen und für die Fragen im Fenster.
-    fn watch_buttons(&self) {
+    fn watch_buttons(&self, machine: &impl Machine) {
         loop {
             let is_needed =
                 || self.listening.load(Relaxed) || self.conf().scenes.iter().any(|scene| scene.buttons != 0);
@@ -268,7 +311,11 @@ impl Shared {
                     && !self.paused.load(Relaxed)
                 {
                     let scenes = self.conf().scenes.clone();
-                    self.offer(scenes.into_iter().filter(|scene| scene.buttons == combination).collect(), None);
+                    self.offer(
+                        machine,
+                        scenes.into_iter().filter(|scene| scene.buttons == combination).collect(),
+                        None,
+                    );
                 }
             }
             self.held.store(0, Relaxed);
@@ -316,42 +363,166 @@ impl Shared {
         let (work, orders) = channel::<Scene>();
         let _ = self.work.set(work);
         std::thread::spawn(move || {
-            sound::set_up_thread();
+            Computer.set_up_thread();
             for scene in orders {
-                let now = switch::now();
-                // War es der Stand einer Szene, gehört auf dem Weg zurück auch ihr Programm dazu, etwa um Steam Big
-                // Picture zu schließen.
-                let was = self.conf().scenes.iter().find(|scene| scene.is_active(&now)).cloned();
-                let mut before = switch::as_scene(now);
-                if let Some(was) = was {
-                    (before.name, before.program, before.arguments) = (was.name, was.program, was.arguments);
-                }
-                let mut is_seen = false;
-                let problems = switch::to(&scene, || {
-                    is_seen = self.ask();
-                    is_seen
-                });
-                if is_seen {
-                    self.set_kept(&scene);
-                }
-                let now = switch::now();
-                if !before.is_active(&now) {
-                    *lock(&self.before) = Some(before);
-                }
-                *lock(&self.running) = Some(scene.clone()).filter(|scene| scene.is_active(&now));
-                self.pending.fetch_sub(1, Relaxed);
-                *lock(&self.report) = Some(Report { scene: scene.name, problems });
-                self.done();
+                self.carry_out(&Computer, &scene);
             }
         });
         std::thread::spawn(move || {
-            sound::set_up_thread();
-            self.watch_controllers();
+            Computer.set_up_thread();
+            self.watch_controllers(&Computer);
         });
         std::thread::spawn(move || {
-            sound::set_up_thread();
-            self.watch_buttons();
+            Computer.set_up_thread();
+            self.watch_buttons(&Computer);
         });
         self.start_tray();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::{USB, Wanted};
+    use crate::layout::tests::only;
+    use crate::switch::fake::{Fake, device};
+
+    fn shared(scenes: &[Scene]) -> Shared {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!("sofaswitch-shared-{}-{}.json", std::process::id(), COUNT.fetch_add(1, Relaxed));
+        let conf = Conf { scenes: scenes.to_vec(), ..Default::default() };
+        Shared::build(std::env::temp_dir().join(name), conf, channel().0)
+    }
+
+    impl Shared {
+        /// Wie im Programm, nur gleich hier.
+        fn now_to(&self, machine: &Fake, scene: &Scene) -> Vec<String> {
+            self.pending.fetch_add(1, Relaxed);
+            self.carry_out(machine, scene);
+            self.take_report().unwrap().problems
+        }
+
+        /// Wechselt und tut `then`, sobald die Frage nach dem Bild kommt.
+        fn asked(&self, machine: &Fake, scene: &Scene, then: impl FnOnce(&Question)) -> Vec<String> {
+            std::thread::scope(|threads| {
+                let done = threads.spawn(|| self.now_to(machine, scene));
+                let question = loop {
+                    if let Some(question) = self.question() {
+                        break question;
+                    }
+                    assert!(!done.is_finished(), "ohne Frage");
+                    std::thread::yield_now();
+                };
+                then(&question);
+                done.join().unwrap()
+            })
+        }
+    }
+
+    fn answer(is_seen: bool) -> impl Fn(&Question) {
+        move |question| question.answer.send(is_seen).unwrap()
+    }
+
+    /// Nur der Fernseher, mit seinem Ton.
+    fn tv() -> Scene {
+        Scene { name: "Living room".into(), sound: Some(device("TV sound")), ..only("TV") }
+    }
+
+    fn kept() -> Scene {
+        Scene { kept: true, ..tv() }
+    }
+
+    const ALL: [&str; 3] = ["LG", "Dell", "TV"];
+
+    #[test]
+    fn there_and_back() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        assert!(shared.asked(&machine, &tv(), answer(true)).is_empty());
+        assert_eq!(machine.on(), ["TV"]);
+        assert_eq!(machine.set(|state| state.now.sound.clone()), Some("TV sound".into()));
+        // einmal bestätigt, fragt es nicht mehr
+        assert!(shared.conf().scenes[0].kept);
+        let before = lock(&shared.before).clone().unwrap();
+        assert!(shared.now_to(&machine, &before).is_empty());
+        assert_eq!(machine.on(), ALL);
+        assert_eq!(machine.set(|state| state.now.sound.clone()), Some("Speakers".into()));
+        std::fs::remove_file(shared.file()).unwrap();
+    }
+
+    #[test]
+    fn nobody_sees_a_picture() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        let problems = shared.asked(&machine, &tv(), answer(false));
+        assert!(problems[0].contains("Alles ist wieder wie vorher"), "{problems:?}");
+        assert_eq!(machine.on(), ALL);
+        assert_eq!(machine.set(|state| state.now.sound.clone()), Some("Speakers".into()));
+        assert!(!shared.can_undo() && !shared.conf().scenes[0].kept);
+    }
+
+    /// Eine Szene, die mit dem Controller beginnt und endet.
+    fn with_controller() -> Scene {
+        Scene { controller: Some(Wanted::Any), back_after: Some(10), ..kept() }
+    }
+
+    struct Sofa {
+        machine: Fake,
+        shared: Shared,
+        follow: Follow,
+        orders: std::sync::mpsc::Receiver<Scene>,
+    }
+
+    impl Sofa {
+        fn new() -> Self {
+            let (work, orders) = channel();
+            let mut sofa =
+                Sofa { machine: Fake::new(), shared: shared(&[with_controller()]), follow: Follow::default(), orders };
+            sofa.shared.work.set(work).unwrap();
+            sofa.look(1);
+            sofa
+        }
+
+        fn controller(&self, is_on: bool) {
+            let all = if is_on { vec![device(&format!("{USB}1"))] } else { Vec::new() };
+            self.machine.set(|state| state.now.controllers = all);
+        }
+
+        /// So viele Blicke zu je zwei Sekunden, danach die Aufträge daraus.
+        fn look(&mut self, times: u32) {
+            for _ in 0..times {
+                self.machine.wait(Duration::from_secs(2));
+                self.shared.follow_controllers(&self.machine, &mut self.follow);
+                while let Ok(scene) = self.orders.try_recv() {
+                    self.shared.carry_out(&self.machine, &scene);
+                }
+            }
+        }
+
+        /// Der Controller geht an, die Szene läuft.
+        fn sit_down(&mut self) {
+            self.controller(true);
+            self.look(2);
+            assert_eq!(self.machine.on(), ["TV"]);
+        }
+    }
+
+    #[test]
+    fn the_controller_starts_and_ends_a_scene() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.controller(false);
+        sofa.look(4);
+        assert_eq!(sofa.machine.on(), ["TV"]);
+        sofa.look(3);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    #[test]
+    fn who_changed_something_stays_there() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.machine.set(|state| state.now.monitors[0].on = true);
+        sofa.controller(false);
+        sofa.look(9);
+        assert_eq!(sofa.machine.on(), ["LG", "TV"]);
     }
 }

@@ -192,7 +192,7 @@ pub fn tidy(all: &mut [Monitor]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn monitor(name: &str, left: i32, top: i32, width: i32, height: i32) -> Monitor {
@@ -210,7 +210,7 @@ mod tests {
     }
 
     /// zwei am Schreibtisch, einer im Wohnzimmer
-    fn home() -> Vec<Monitor> {
+    pub(crate) fn home() -> Vec<Monitor> {
         let mut all = vec![
             monitor("LG", 0, 0, 2560, 1440),
             monitor("Dell", 2560, 0, 1920, 1080),
@@ -220,7 +220,7 @@ mod tests {
         all
     }
 
-    fn only(name: &str) -> Scene {
+    pub(crate) fn only(name: &str) -> Scene {
         let mut layout = home();
         layout.iter_mut().for_each(|monitor| {
             (monitor.on, monitor.main) = (monitor.device.name == name, monitor.device.name == name)
