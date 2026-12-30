@@ -22,7 +22,8 @@ mod x11;
 use crate::scene::Limits;
 use crate::text::{t, tf};
 use gnome::Extension;
-use std::io::Read;
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
@@ -101,6 +102,11 @@ fn has_owner(name: &str) -> bool {
     owned().unwrap_or(false)
 }
 
+/// Für jemanden, der im Terminal zusieht. Ist es schon zu, geht es ohne weiter, `eprintln!` bräche dann ab.
+fn complain(text: &str) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
 /// Startet ein Hilfsprogramm und gibt zurück, was es schreibt.
 fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
     output_within(Duration::from_secs(5), program, args)
@@ -140,10 +146,11 @@ fn finished(child: &mut Child, until: Instant) -> Option<(ExitStatus, Vec<u8>, V
     }
 }
 
-/// Mit fester Sprache, sonst sind die Zahlen je nach Land andere. Wer nach `longest` nicht fertig ist, wird beendet.
+/// Mit fester Sprache, sonst sind die Zahlen je nach Land andere. In einer eigenen Gruppe, sonst beendete Strg + C im
+/// Terminal auch das Hilfsprogramm, das gerade zurückschaltet. Wer nach `longest` nicht fertig ist, wird beendet.
 fn output_within(longest: Duration, program: &str, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new(program);
-    command.args(args).env("LC_ALL", "C.UTF-8");
+    command.args(args).env("LC_ALL", "C.UTF-8").process_group(0);
     let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let mut child = child.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => tf!(
@@ -304,6 +311,14 @@ mod tests {
         // mehr, als in die Leitung zwischen beiden passt
         assert_eq!(output_of("sh", &["-c", "yes | head -c 300000"]).unwrap().len(), 300_000);
         assert!(output_of("sh", &["-c", "echo kaputt >&2; exit 3"]).unwrap_err().ends_with("kaputt"));
+    }
+
+    /// Strg + C im Terminal und dessen Ende treffen die ganze Gruppe, auch `kscreen-doctor` mitten auf dem Weg zurück.
+    #[test]
+    fn a_signal_for_this_program_spares_the_ones_it_started() {
+        let ids = output_of("sh", &["-c", "cut -d ' ' -f 1,5 /proc/$$/stat"]).unwrap();
+        let (process, group) = ids.trim().split_once(' ').unwrap();
+        assert_eq!(process, group);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //!
 //! Das Symbol zeigt der Desktop, dieses Programm beschreibt es nur (`StatusNotifierItem`). GNOME zeigt es nur mit einer
 //! Erweiterung, die etwa Ubuntu mitbringt.
-use super::{autostart, bus, is_wayland, keys, portal, single, start_with};
+use super::{autostart, bus, complain, is_wayland, keys, portal, single, start_with};
 use crate::scene::Scene;
 use crate::shared::{Shared, lock, look_for_updates};
 use crate::text::{t, tf};
@@ -247,7 +247,7 @@ impl Hotkeys {
                     old.close();
                 }
                 let (new, missing) = portal::register(&scenes).unwrap_or_else(|error| {
-                    eprintln!("{}: {error}", t("Tastenkürzel", "Hotkeys"));
+                    complain(&format!("{}: {error}", t("Tastenkürzel", "Hotkeys")));
                     (None, all())
                 });
                 *session = new;

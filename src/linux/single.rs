@@ -1,13 +1,13 @@
 //! Das Programm läuft nur einmal, ein zweiter Start gibt an das erste weiter. Beide finden sich über einen Namen im
 //! D-Bus der Sitzung.
-use super::{bus, has_owner, is_wayland, tray::say};
+use super::{bus, complain, has_owner, is_wayland, tray::say};
 use crate::scene::Conf;
 use crate::shared::{Shared, lock};
 use crate::switch::{self, Computer};
 use crate::text::tf;
 use rust_bausteine::settings;
 use std::collections::HashMap;
-use std::io::{PipeWriter, Read, Write};
+use std::io::{PipeReader, PipeWriter, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -108,9 +108,7 @@ pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
     } else {
         switch_here(name, file)
     };
-    for problem in &problems {
-        eprintln!("{problem}");
-    }
+    problems.iter().for_each(|problem| complain(problem));
     Some(if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
@@ -190,26 +188,36 @@ pub fn serve(shared: &'static Shared) {
 static WAKE: OnceLock<PipeWriter> = OnceLock::new();
 
 /// Während eines Signals ist fast nichts erlaubt, in eine Leitung zu schreiben schon.
-extern "C" fn told_to_end(_: i32) {
+extern "C" fn told_to_end(number: i32) {
     if let Some(mut wake) = WAKE.get() {
-        let _ = wake.write(&[0]);
+        let _ = wake.write(&[number as u8]);
     }
 }
 
-/// Beim Abmelden schickt das System SIGTERM, Strg + C im Terminal SIGINT. KDE merkt sich jede Anordnung sofort, deshalb
-/// muss eine, die noch niemand bestätigt hat, vorher wieder weg.
-fn quit_on_signal(shared: &'static Shared) {
-    const SIGINT: i32 = 2;
-    const SIGTERM: i32 = 15;
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+const SIGTERM: i32 = 15;
+
+/// Was schon jemand ignoriert, bleibt so: Mit `nohup` soll das Programm das Terminal überleben.
+fn listen_to(number: i32) {
+    const IGNORE: usize = 1;
     unsafe extern "C" {
-        fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
+        fn signal(number: i32, handler: usize) -> usize;
     }
+    // SAFETY: `told_to_end` passt zur erwarteten Signatur und tut nur, was in einem Signal erlaubt ist
+    unsafe {
+        if signal(number, IGNORE) != IGNORE {
+            signal(number, told_to_end as extern "C" fn(i32) as usize);
+        }
+    }
+}
+
+/// Beim Abmelden schickt das System SIGTERM, Strg + C im Terminal SIGINT, und wer es schließt, SIGHUP. KDE merkt sich jede
+/// Anordnung sofort, deshalb muss eine, die noch niemand bestätigt hat, vorher wieder weg.
+fn quit_on_signal(shared: &'static Shared) {
     let Ok((mut woken, wake)) = std::io::pipe() else { return };
     let _ = WAKE.set(wake);
-    for number in [SIGINT, SIGTERM] {
-        // SAFETY: `told_to_end` passt zur erwarteten Signatur und tut nur, was in einem Signal erlaubt ist
-        unsafe { signal(number, told_to_end) };
-    }
+    [SIGHUP, SIGINT, SIGTERM].into_iter().for_each(listen_to);
     std::thread::spawn(move || {
         if woken.read_exact(&mut [0]).is_err() {
             return;
@@ -218,12 +226,25 @@ fn quit_on_signal(shared: &'static Shared) {
             shared.wind_up();
             std::process::exit(0);
         });
+        std::thread::spawn(move || end_when_asked_again(woken));
         // Ist der Desktop vorher weg, lässt sich nichts mehr zurückschalten. Warten hielte nur das Abmelden auf.
         while !is_wayland() || wayland_client::Connection::connect_to_env().is_ok() {
             std::thread::sleep(Duration::from_millis(200));
         }
         std::process::exit(0);
     });
+}
+
+/// Noch einmal Strg + C beendet das Programm sofort. Nicht gleich in den ersten Sekunden: Wer gerade kein Bild hat, drückt
+/// es womöglich mehrmals, und dann bliebe es dunkel.
+fn end_when_asked_again(mut woken: PipeReader) {
+    const WAY_BACK: Duration = Duration::from_secs(5);
+    let (started, mut number) = (Instant::now(), [0]);
+    while woken.read_exact(&mut number).is_ok() {
+        if i32::from(number[0]) == SIGINT && started.elapsed() > WAY_BACK {
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]
