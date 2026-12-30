@@ -3,6 +3,7 @@
 //! Das Symbol zeigt der Desktop, dieses Programm beschreibt es nur (`StatusNotifierItem`). GNOME zeigt es nur mit einer
 //! Erweiterung, die etwa Ubuntu mitbringt.
 use super::{autostart, bus, is_wayland, keys, portal, single, start_with};
+use crate::scene::Scene;
 use crate::shared::{Shared, lock, look_for_updates};
 use crate::text::{t, tf};
 use crate::{NAME, switch};
@@ -97,8 +98,8 @@ impl Shared {
         *lock(&self.tray.window) = Some(window.clone());
     }
 
-    /// Holt das Fenster nach vorn oder öffnet es.
-    pub fn show_window(&self) {
+    /// Holt das Fenster nach vorn oder öffnet es, aus jedem Thread.
+    pub fn show(&self) {
         if !self.is_open.load(Relaxed) {
             return self.open_window();
         }
@@ -109,11 +110,6 @@ impl Shared {
         }
     }
 
-    /// Wie `show_window`, unter Windows geht das nicht aus jedem Thread.
-    pub fn show(&self) {
-        self.show_window();
-    }
-
     pub fn start_tray(&'static self) {
         let (orders, wanted) = channel();
         let _ = self.tray.orders.set(orders);
@@ -121,14 +117,39 @@ impl Shared {
         std::thread::spawn(move || self.run(wanted));
     }
 
+    /// Beendet das Programm, sobald nichts mehr offen ist. Falsch, wenn gerade ein Update läuft: Dann kommt stattdessen
+    /// das Fenster.
+    pub fn quit(&'static self) -> bool {
+        if self.updating.load(Relaxed) {
+            self.show();
+            return false;
+        }
+        // Von hier aus darf niemand warten: `wind_up` braucht dieselbe Verbindung zu den anderen Programmen
+        std::thread::spawn(|| {
+            self.wind_up();
+            // gespeichert wird bei jeder Änderung, sonst bleibt nichts zu tun
+            std::process::exit(0)
+        });
+        true
+    }
+
     fn run(&'static self, orders: Receiver<Order>) {
         // gleich nach der Anmeldung ist die Leiste manchmal noch nicht so weit
         let icon = Icon::new(self).assume_sni_available(true).spawn().ok();
-        let mut hotkeys = Hotkeys::new(self);
-        hotkeys.register(self);
+        // Beim Anmelden der Tastenkürzel wartet der Desktop vielleicht auf eine Antwort. Meldungen sollen trotzdem kommen.
+        let (renew, renewals) = channel();
+        std::thread::spawn(move || {
+            let mut hotkeys = Hotkeys::new(self);
+            hotkeys.register(self);
+            for () in renewals {
+                hotkeys.register(self);
+            }
+        });
         for order in orders {
             match order {
-                Order::Reload => hotkeys.register(self),
+                Order::Reload => {
+                    let _ = renew.send(());
+                }
                 Order::Renew => {}
                 Order::Done => {
                     if let Some(report) = self.report().filter(|report| !report.problems.is_empty()) {
@@ -163,7 +184,7 @@ fn refresh(icon: Option<&Handle<Icon>>) {
 }
 
 /// Eine Meldung des Desktops.
-fn say(title: &str, text: &str) {
+pub fn say(title: &str, text: &str) {
     const SERVICE: &str = "org.freedesktop.Notifications";
     let send = || -> zbus::Result<u32> {
         let bus = bus().map_err(zbus::Error::Failure)?;
@@ -190,8 +211,8 @@ impl Hotkeys {
             std::thread::spawn(move || {
                 let _ = portal::listen(|pressed| {
                     if !shared.tray.paused.load(Relaxed) {
-                        let index = portal::index_of(&shared.conf().scenes, pressed);
-                        index.into_iter().for_each(|index| shared.switch_to(index));
+                        let scene = portal::scene_of(&shared.conf().scenes, pressed).cloned();
+                        scene.into_iter().for_each(|scene| shared.switch(scene));
                     }
                 });
             });
@@ -199,12 +220,14 @@ impl Hotkeys {
         }
         let Some(grabs) = keys::Grabs::new().map(Arc::new) else { return Hotkeys::None };
         let own = grabs.clone();
-        std::thread::spawn(move || own.listen(|index| shared.switch_to(index)));
+        std::thread::spawn(move || own.listen(|hotkey| shared.switch_by(hotkey)));
         Hotkeys::X11(grabs)
     }
 
     fn register(&mut self, shared: &Shared) {
         let scenes = shared.conf().scenes.clone();
+        // Nein im Dialog des Desktops heißt: keines
+        let all = || (0..scenes.len()).filter(|index| scenes[*index].hotkey.is_some()).collect();
         match self {
             Hotkeys::X11(grabs) if shared.tray.paused.load(Relaxed) => grabs.release(),
             Hotkeys::X11(grabs) => {
@@ -214,24 +237,22 @@ impl Hotkeys {
                 if let Some(old) = session.take() {
                     old.close();
                 }
-                // Nein im Dialog des Desktops heißt: keines
-                let all = || (0..scenes.len()).filter(|index| scenes[*index].hotkey.is_some()).collect();
                 let (new, missing) = portal::register(&scenes).unwrap_or_else(|error| {
-                    eprintln!("Tastenkürzel: {error}");
+                    eprintln!("{}: {error}", t("Tastenkürzel", "Hotkeys"));
                     (None, all())
                 });
                 *session = new;
                 shared.set_taken(missing);
             }
-            Hotkeys::None => {}
+            Hotkeys::None => shared.set_taken(all()),
         }
     }
 }
 
 struct Icon {
     shared: &'static Shared,
-    /// Beschriftung und ob sie gerade gilt
-    scenes: Vec<(String, bool)>,
+    /// mit Beschriftung und ob sie gerade gilt
+    scenes: Vec<(Scene, String, bool)>,
     autostart: bool,
     tip: String,
     pictures: Vec<ksni::Icon>,
@@ -251,11 +272,17 @@ impl Icon {
             Some(scene) => format!("{NAME}: {}", scene.name),
             None => NAME.into(),
         };
-        let text = |scene: &crate::scene::Scene| {
+        let text = |scene: &Scene| {
             let hotkey = scene.hotkey.map(|hotkey| format!("  ({})", hotkey.text(keys::name)));
             scene.name.clone() + &hotkey.unwrap_or_default()
         };
-        self.scenes = scenes.iter().map(|scene| (text(scene), scene.is_active(&now))).collect();
+        self.scenes = scenes
+            .into_iter()
+            .map(|scene| {
+                let (text, is_active) = (text(&scene), scene.is_active(&now));
+                (scene, text, is_active)
+            })
+            .collect();
         self.autostart = autostart::is_on();
     }
 }
@@ -298,8 +325,10 @@ impl ksni::Tray for Icon {
         // ein einzelner Unterstrich würde zur Kurzwahltaste
         let label = |text: &str| text.replace('_', "__");
         let mut all: Vec<MenuItem<Self>> = Vec::new();
-        for (index, (text, active)) in self.scenes.iter().enumerate() {
-            let activate = Box::new(move |icon: &mut Self| icon.shared.switch_to(index));
+        for (scene, text, active) in &self.scenes {
+            // die aus dem Menü: Inzwischen kann sich die Liste geändert haben
+            let scene = scene.clone();
+            let activate = Box::new(move |icon: &mut Self| icon.shared.switch(scene.clone()));
             all.push(CheckmarkItem { label: label(text), checked: *active, activate, ..Default::default() }.into());
         }
         if self.scenes.is_empty() {
@@ -318,7 +347,7 @@ impl ksni::Tray for Icon {
             let label = t("Letzten Wechsel rückgängig machen", "Undo last switch").into();
             all.push(StandardItem { label, activate: undo, ..Default::default() }.into());
         }
-        let edit = Box::new(|icon: &mut Self| icon.shared.show_window());
+        let edit = Box::new(|icon: &mut Self| icon.shared.show());
         all.push(
             StandardItem {
                 label: t("Szenen bearbeiten …", "Edit scenes …").into(),
@@ -337,11 +366,7 @@ impl ksni::Tray for Icon {
         all.push(CheckmarkItem { label: start_with().into(), checked, activate: toggle, ..Default::default() }.into());
         all.push(MenuItem::Separator);
         let quit = Box::new(|icon: &mut Self| {
-            if icon.shared.updating.load(Relaxed) {
-                return icon.shared.show_window();
-            }
-            // Gespeichert wird bei jeder Änderung, zu tun bleibt nichts
-            std::process::exit(0)
+            icon.shared.quit();
         });
         all.push(StandardItem { label: t("Beenden", "Quit").into(), activate: quit, ..Default::default() }.into());
         all

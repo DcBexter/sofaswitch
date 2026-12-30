@@ -47,7 +47,8 @@ pub fn quit_other() {
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, false, process);
         let _ = PostMessageW(Some(other), WM_CLOSE, WPARAM(0), LPARAM(0));
         if let Ok(handle) = handle {
-            WaitForSingleObject(handle, 10_000);
+            // länger, als `Shared::wind_up` für den Weg zurück braucht
+            WaitForSingleObject(handle, 30_000);
             let _ = CloseHandle(handle);
         }
     }

@@ -1,13 +1,15 @@
 //! Was Fenster und Infobereich gemeinsam benutzen: die Szenen, der Thread, der wechselt, und was dabei herauskam.
 //! Den Infobereich selbst und die Tastenkürzel ergänzt `system::tray`.
-use crate::controller::{Hold, Leave, Watch, scenes_for};
-use crate::scene::{Conf, Device, Scene};
+use crate::controller::{Hold, Leave, Wanted, Watch, scenes_for};
+use crate::scene::{Conf, Device, Hotkey, Scene};
 use crate::switch::{self, Computer, Machine};
 use crate::system::{controllers, tray::Tray};
 use crate::text::t;
 use rust_bausteine::settings;
+use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -37,6 +39,12 @@ pub struct Choice {
     pub controller: Option<Device>,
 }
 
+/// Ein Wechsel, der noch aussteht.
+struct Order {
+    scene: Scene,
+    tell: Option<Sender<Vec<String>>>,
+}
+
 pub struct Shared {
     file: PathBuf,
     conf: Mutex<Conf>,
@@ -45,8 +53,10 @@ pub struct Shared {
     report: Mutex<Option<Report>>,
     question: Mutex<Option<Question>>,
     choice: Mutex<Option<Choice>>,
-    /// so viele Wechsel stehen noch aus oder laufen gerade
-    pending: AtomicUsize,
+    /// Zu diesen Szenen geht es noch, zur ersten gerade.
+    pending: Mutex<VecDeque<String>>,
+    /// Das Programm will enden: Es beginnt kein Wechsel mehr, und eine offene Frage zählt als Nein.
+    closing: AtomicBool,
     /// der Stand vor dem letzten Wechsel
     before: Mutex<Option<Scene>>,
     /// die Szene, zu der es zuletzt ging
@@ -65,7 +75,9 @@ pub struct Shared {
     /// Das Fenster soll nach Updates suchen.
     pub look_for_updates: AtomicBool,
     open: Sender<()>,
-    work: OnceLock<Sender<Scene>>,
+    work: OnceLock<Sender<Order>>,
+    /// Nur einer speichert zugleich, sonst könnte ein älterer Stand zuletzt kommen.
+    saving: Mutex<()>,
     pub tray: Tray,
 }
 
@@ -79,6 +91,8 @@ pub fn look_for_updates() -> &'static str {
 struct Follow {
     watch: Watch,
     leave: Leave,
+    /// Diese Szene ist vorbei, zurück ging es aber noch nicht.
+    over: Option<Scene>,
 }
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
@@ -102,7 +116,8 @@ impl Shared {
             report: Mutex::default(),
             question: Mutex::default(),
             choice: Mutex::default(),
-            pending: AtomicUsize::new(0),
+            pending: Mutex::default(),
+            closing: AtomicBool::new(false),
             before: Mutex::default(),
             running: Mutex::default(),
             listening: AtomicBool::new(false),
@@ -114,6 +129,7 @@ impl Shared {
             look_for_updates: AtomicBool::new(false),
             open,
             work: OnceLock::new(),
+            saving: Mutex::default(),
             tray: Tray::new(),
         }
     }
@@ -132,7 +148,10 @@ impl Shared {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        settings::save(&self.file, &*self.conf())
+        let _saving = lock(&self.saving);
+        // eine Kopie: Schreiben kann dauern, und solange wartete jeder, der die Szenen braucht
+        let conf = self.conf().clone();
+        settings::save(&self.file, &conf)
     }
 
     pub fn is_taken(&self, scene: usize) -> bool {
@@ -153,16 +172,41 @@ impl Shared {
 
     /// Wechselt im Hintergrund. Was dazukommt, solange noch ein Wechsel läuft, kommt danach an die Reihe.
     pub fn switch(&self, scene: Scene) {
+        self.switch_and_tell(scene, None);
+    }
+
+    /// Dasselbe, und `tell` erfährt am Ende, was nicht geklappt hat.
+    pub fn switch_and_tell(&self, scene: Scene, tell: Option<Sender<Vec<String>>>) {
         if let Some(work) = self.work.get() {
-            self.pending.fetch_add(1, Relaxed);
-            let _ = work.send(scene);
+            lock(&self.pending).push_back(scene.name.clone());
+            let _ = work.send(Order { scene, tell });
         }
     }
 
-    pub fn switch_to(&self, index: usize) {
-        let scene = self.conf().scenes.get(index).cloned();
+    /// Zu dieser Szene geht es gerade.
+    pub fn switching(&self) -> Option<String> {
+        lock(&self.pending).front().cloned()
+    }
+
+    /// Die Szene mit diesem Tastenkürzel. Die Nummer wäre kurz nach dem Umsortieren die einer anderen.
+    pub fn switch_by(&self, hotkey: Hotkey) {
+        let scene = self.conf().scenes.iter().find(|scene| scene.hotkey == Some(hotkey)).cloned();
         if let Some(scene) = scene {
             self.switch(scene);
+        }
+    }
+
+    /// Bevor das Programm endet: Wo noch niemand ein Bild bestätigt hat, geht es erst zurück.
+    pub fn wind_up(&self) {
+        // länger als ein Fernseher zum Umschalten braucht, danach endet das Programm trotzdem
+        const LONGEST: Duration = Duration::from_secs(25);
+        self.closing.store(true, Relaxed);
+        if let Some(question) = self.question() {
+            let _ = question.answer.send(false);
+        }
+        let started = Instant::now();
+        while self.switching().is_some() && started.elapsed() < LONGEST {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -186,6 +230,10 @@ impl Shared {
     fn ask(&self) -> bool {
         let (answer, answered) = channel();
         *lock(&self.question) = Some(Question { until: Instant::now() + ANSWER, answer });
+        // erst nach der Frage: So übersieht `wind_up` keine, die gerade erst beginnt
+        if self.closing.load(Relaxed) {
+            return false;
+        }
         self.show();
         let is_seen = answered.recv_timeout(ANSWER).unwrap_or(false);
         *lock(&self.question) = None;
@@ -203,7 +251,7 @@ impl Shared {
 
     /// Braucht noch jemand das Fenster für eine Antwort?
     pub fn is_asking(&self) -> bool {
-        self.pending.load(Relaxed) > 0 || lock(&self.choice).is_some() || lock(&self.question).is_some()
+        self.switching().is_some() || lock(&self.choice).is_some() || lock(&self.question).is_some()
     }
 
     pub fn choice(&self) -> Option<Choice> {
@@ -221,7 +269,7 @@ impl Shared {
     /// Wechselt zu der einen Szene, die passt. Bei mehreren fragt das Fenster, welche.
     fn offer(&self, machine: &impl Machine, scenes: Vec<Scene>, controller: Option<Device>) {
         if let [scene] = scenes.as_slice() {
-            if !scene.is_active(&switch::look(machine)) {
+            if !scene.is_active(&switch::look(machine, false, false).unwrap_or_default()) {
                 self.switch(scene.clone());
             }
         } else if !scenes.is_empty() {
@@ -230,32 +278,52 @@ impl Shared {
         }
     }
 
-    /// Ein Auftrag aus [`Self::switch`].
-    fn carry_out(&self, machine: &impl Machine, scene: &Scene) {
-        let now = switch::look(machine);
+    /// Ein Auftrag aus [`Self::switch`]. Was dabei auch schiefgeht, der nächste kommt trotzdem an die Reihe.
+    fn carry_out(&self, machine: &impl Machine, scene: &Scene) -> Vec<String> {
+        // AssertUnwindSafe: Die Sperren hier kommen mit einer Panik zurecht, siehe `lock`
+        let problems = catch_unwind(AssertUnwindSafe(|| self.change(machine, scene)))
+            .unwrap_or_else(|_| vec![switch::unexpected()]);
+        *lock(&self.question) = None;
+        lock(&self.pending).pop_front();
+        *lock(&self.report) = Some(Report { scene: scene.name.clone(), problems: problems.clone() });
+        self.done();
+        problems
+    }
+
+    fn change(&self, machine: &impl Machine, scene: &Scene) -> Vec<String> {
+        if self.closing.load(Relaxed) {
+            return Vec::new();
+        }
+        let now = match switch::look(machine, scene.has_monitors(), false) {
+            Ok(now) => now,
+            Err(problem) => return vec![problem],
+        };
         // War es der Stand einer Szene, gehört auf dem Weg zurück auch ihr Programm dazu, etwa um Steam Big Picture zu
         // schließen.
         let was = self.conf().scenes.iter().find(|scene| scene.is_active(&now)).cloned();
-        let mut before = switch::as_scene(now);
+        let mut before = switch::as_scene(now.clone());
         if let Some(was) = was {
             (before.name, before.program, before.arguments) = (was.name, was.program, was.arguments);
         }
         let mut is_seen = false;
-        let problems = switch::to(machine, scene, || {
+        let mut ask = || {
             is_seen = self.ask();
             is_seen
-        });
+        };
+        let done = switch::to(machine, scene, &now, &self.closing, Some(&mut ask));
         if is_seen {
             self.set_kept(scene);
         }
-        let now = switch::look(machine);
-        if !before.is_active(&now) {
+        let after = switch::look(machine, before.has_monitors(), before.sound.is_some());
+        let is_known = before.has_monitors() || before.sound.is_some();
+        if is_known && after.map_or(done.reached.is_some(), |after| !before.is_active(&after)) {
             *lock(&self.before) = Some(before);
         }
-        *lock(&self.running) = Some(scene.clone()).filter(|scene| scene.is_active(&now));
-        self.pending.fetch_sub(1, Relaxed);
-        *lock(&self.report) = Some(Report { scene: scene.name.clone(), problems });
-        self.done();
+        // ein Wechsel, der nichts geändert hat, beendet auch nichts
+        if done.reached.is_some() {
+            *lock(&self.running) = done.reached;
+        }
+        done.problems
     }
 
     /// Szenen, die ein Controller startet und beendet.
@@ -267,10 +335,10 @@ impl Shared {
         }
     }
 
-    fn follow_controllers(&self, machine: &impl Machine, Follow { watch, leave }: &mut Follow) {
+    fn follow_controllers(&self, machine: &impl Machine, Follow { watch, leave, over }: &mut Follow) {
         let scenes = self.conf().scenes.clone();
         if !scenes.iter().any(|scene| scene.controller.is_some()) {
-            (*watch, *leave) = Default::default();
+            (*watch, *leave, *over) = Default::default();
             return;
         }
         let (present, now) = (machine.controllers(), machine.time());
@@ -281,12 +349,19 @@ impl Shared {
             self.offer(machine, scenes_for(&device, &scenes).into_iter().cloned().collect(), Some(device));
         }
         let running = lock(&self.running).clone();
+        if leave.is_over(running.as_ref(), &present, now) {
+            over.clone_from(&running);
+        }
+        let is_back = |wanted: &Wanted| present.iter().any(|device| wanted.fits(device));
+        over.take_if(|scene| running.as_ref() != Some(scene) || scene.controller.as_ref().is_some_and(is_back));
+        let Some(scene) = over.as_ref().filter(|_| !self.paused.load(Relaxed)) else { return };
+        // lässt es sich gerade nicht lesen, dann beim nächsten Blick
+        let Ok(now) = switch::look(machine, scene.has_monitors(), scene.sound.is_some()) else { return };
         // wer inzwischen selbst etwas umgestellt hat, will nicht zurück
-        if leave.is_over(running.as_ref(), &present, now)
-            && running.is_some_and(|scene| scene.is_active(&switch::look(machine)))
-        {
+        if scene.is_active(&now) {
             self.undo();
         }
+        *over = None;
     }
 
     /// Tasten auf dem Controller, für Szenen und für die Fragen im Fenster.
@@ -360,12 +435,14 @@ impl Shared {
 
     /// Startet den Infobereich und wartet, bis es ihn gibt.
     pub fn start(&'static self) {
-        let (work, orders) = channel::<Scene>();
+        let (work, orders) = channel::<Order>();
         let _ = self.work.set(work);
         std::thread::spawn(move || {
             Computer.set_up_thread();
-            for scene in orders {
-                self.carry_out(&Computer, &scene);
+            for Order { scene, tell } in orders {
+                let problems = self.carry_out(&Computer, &scene);
+                // vielleicht wartet inzwischen niemand mehr darauf
+                let _ = tell.map(|tell| tell.send(problems));
             }
         });
         std::thread::spawn(move || {
@@ -383,12 +460,12 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::{USB, Wanted};
+    use crate::controller::USB;
     use crate::layout::tests::only;
     use crate::switch::fake::{Fake, device};
 
     fn shared(scenes: &[Scene]) -> Shared {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        static COUNT: AtomicU16 = AtomicU16::new(0);
         let name = format!("sofaswitch-shared-{}-{}.json", std::process::id(), COUNT.fetch_add(1, Relaxed));
         let conf = Conf { scenes: scenes.to_vec(), ..Default::default() };
         Shared::build(std::env::temp_dir().join(name), conf, channel().0)
@@ -397,9 +474,8 @@ mod tests {
     impl Shared {
         /// Wie im Programm, nur gleich hier.
         fn now_to(&self, machine: &Fake, scene: &Scene) -> Vec<String> {
-            self.pending.fetch_add(1, Relaxed);
-            self.carry_out(machine, scene);
-            self.take_report().unwrap().problems
+            lock(&self.pending).push_back(scene.name.clone());
+            self.carry_out(machine, scene)
         }
 
         /// Wechselt und tut `then`, sobald die Frage nach dem Bild kommt.
@@ -459,6 +535,131 @@ mod tests {
         assert!(!shared.can_undo() && !shared.conf().scenes[0].kept);
     }
 
+    /// Bis zum Ja darf ein Neustart nicht wieder schwarz beginnen.
+    #[test]
+    fn only_a_yes_makes_it_last() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        shared.asked(&machine, &tv(), |question| {
+            assert_eq!((machine.on(), machine.saved()), (vec!["TV".to_owned()], ALL.map(String::from).to_vec()));
+            question.answer.send(true).unwrap();
+        });
+        assert_eq!(machine.saved(), ["TV"]);
+        // was schon bestätigt ist, bleibt gleich
+        let machine = Fake::new();
+        shared.now_to(&machine, &kept());
+        assert_eq!(machine.saved(), ["TV"]);
+        let _ = std::fs::remove_file(shared.file());
+    }
+
+    /// Beenden, Abmelden oder das Setup, während die Frage noch offen ist
+    #[test]
+    fn whoever_quits_gets_the_old_picture_back() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        shared.asked(&machine, &tv(), |_| {
+            assert_eq!(shared.switching().as_deref(), Some("Living room"));
+            shared.wind_up();
+            assert_eq!((machine.on(), shared.switching()), (ALL.map(String::from).to_vec(), None));
+        });
+        assert_eq!(machine.saved(), ALL);
+        // danach beginnt nichts mehr
+        shared.now_to(&machine, &kept());
+        assert_eq!(machine.on(), ALL);
+    }
+
+    #[test]
+    fn a_way_back_that_fails_is_told() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        let problems = shared.asked(&machine, &tv(), |question| {
+            machine.set(|state| state.answers = vec![Err("stuck".into()); 9].into());
+            question.answer.send(false).unwrap();
+        });
+        assert_eq!(machine.on(), ["TV"]);
+        let all = problems.join(" ");
+        assert!(!all.contains("wieder wie vorher") && all.contains("stuck"), "{all}");
+        // der alte Stand bleibt erreichbar
+        assert!(shared.can_undo());
+    }
+
+    /// Der Rückweg gibt nicht beim ersten Lesefehler auf.
+    #[test]
+    fn the_way_back_tries_again() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        let problems = shared.asked(&machine, &tv(), |question| {
+            machine.set(|state| state.unreadable = 1);
+            question.answer.send(false).unwrap();
+        });
+        assert_eq!(machine.on(), ALL);
+        assert!(problems[0].contains("Alles ist wieder wie vorher"), "{problems:?}");
+    }
+
+    /// Ein Lesefehler heißt nicht, dass kein Monitor da ist.
+    #[test]
+    fn unread_monitors_are_not_missing_monitors() {
+        let (machine, shared) = (Fake::new(), shared(&[kept()]));
+        machine.set(|state| state.unreadable = 1);
+        assert_eq!(shared.now_to(&machine, &kept()), ["unreadable"]);
+        assert_eq!((machine.on(), shared.can_undo()), (ALL.map(String::from).to_vec(), false));
+        // nur Ton geht auch dort, wo sich Monitore nie lesen lassen
+        machine.set(|state| state.unreadable = 9);
+        let sound = Scene { sound: Some(device("TV sound")), ..Default::default() };
+        assert!(shared.now_to(&machine, &sound).is_empty());
+    }
+
+    #[test]
+    fn a_panic_does_not_end_the_switching() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        machine.set(|state| state.panics = true);
+        let problems = std::thread::scope(|threads| threads.spawn(|| shared.now_to(&machine, &kept())).join());
+        assert!(problems.is_ok_and(|problems| !problems.is_empty()));
+        assert_eq!((machine.on(), shared.is_asking()), (ALL.map(String::from).to_vec(), false));
+        assert!(shared.now_to(&machine, &kept()).is_empty());
+    }
+
+    #[test]
+    fn nothing_changed_takes_no_time() {
+        let (machine, shared) = (Fake::new(), shared(&[]));
+        machine.set(|state| state.now.monitors.truncate(2));
+        let problems = shared.now_to(&machine, &kept());
+        assert!(problems[0].contains("Es wurde nichts geändert"), "{problems:?}");
+        assert_eq!(machine.set(|state| state.clock), Duration::ZERO);
+    }
+
+    #[test]
+    fn why_there_is_no_sound() {
+        let (machine, shared) = (Fake::new(), shared(&[]));
+        machine.set(|state| state.no_sound = Some("pactl fehlt".into()));
+        assert_eq!(shared.now_to(&machine, &kept()), ["pactl fehlt"]);
+        assert!(machine.set(|state| state.clock) < Duration::from_secs(5));
+    }
+
+    /// `--scene` ohne laufendes Programm: Dort ist niemand zu fragen.
+    #[test]
+    fn without_anyone_to_ask_only_known_scenes_switch() {
+        let machine = Fake::new();
+        let to = |scene: &Scene| {
+            let now = switch::look(&machine, true, true).unwrap();
+            switch::to(&machine, scene, &now, &AtomicBool::new(false), None).problems
+        };
+        let problems = to(&tv());
+        assert!(problems[0].contains("Es wurde nichts geändert"), "{problems:?}");
+        assert_eq!((machine.on(), machine.set(|state| state.clock)), (ALL.map(String::from).to_vec(), Duration::ZERO));
+        assert!(to(&kept()).is_empty());
+        assert_eq!(machine.on(), ["TV"]);
+    }
+
+    #[test]
+    fn a_hotkey_finds_its_scene_after_sorting() {
+        let hotkey = |key| Hotkey { ctrl: true, key, ..Default::default() };
+        let scenes = [1, 2].map(|key| Scene { name: key.to_string(), hotkey: Some(hotkey(key)), ..tv() });
+        let (shared, (work, orders)) = (shared(&scenes), channel());
+        shared.work.set(work).unwrap();
+        shared.conf().scenes.reverse();
+        shared.switch_by(hotkey(1));
+        assert_eq!((orders.recv().unwrap().scene.name, shared.switching()), ("1".into(), Some("1".into())));
+        shared.switch_by(hotkey(3));
+        assert!(orders.try_recv().is_err());
+    }
+
     /// Eine Szene, die mit dem Controller beginnt und endet.
     fn with_controller() -> Scene {
         Scene { controller: Some(Wanted::Any), back_after: Some(10), ..kept() }
@@ -468,7 +669,7 @@ mod tests {
         machine: Fake,
         shared: Shared,
         follow: Follow,
-        orders: std::sync::mpsc::Receiver<Scene>,
+        orders: std::sync::mpsc::Receiver<Order>,
     }
 
     impl Sofa {
@@ -491,8 +692,8 @@ mod tests {
             for _ in 0..times {
                 self.machine.wait(Duration::from_secs(2));
                 self.shared.follow_controllers(&self.machine, &mut self.follow);
-                while let Ok(scene) = self.orders.try_recv() {
-                    self.shared.carry_out(&self.machine, &scene);
+                while let Ok(order) = self.orders.try_recv() {
+                    self.shared.carry_out(&self.machine, &order.scene);
                 }
             }
         }
@@ -513,6 +714,55 @@ mod tests {
         sofa.look(4);
         assert_eq!(sofa.machine.on(), ["TV"]);
         sofa.look(3);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    /// Der Ton des Fernsehers fehlt, zurück geht es trotzdem.
+    #[test]
+    fn a_scene_without_its_sound_still_ends() {
+        let mut sofa = Sofa::new();
+        sofa.machine.set(|state| state.now.sounds.truncate(1));
+        sofa.sit_down();
+        sofa.controller(false);
+        sofa.look(7);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    /// Ein Wechsel, der nichts geändert hat, beendet die laufende Szene nicht.
+    #[test]
+    fn a_failed_switch_does_not_end_the_scene() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        assert!(!sofa.shared.now_to(&sofa.machine, &only("Gone")).is_empty());
+        sofa.controller(false);
+        sofa.look(7);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    #[test]
+    fn an_unread_moment_only_delays_the_end() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.controller(false);
+        sofa.look(5);
+        sofa.machine.set(|state| state.unreadable = 1);
+        sofa.look(1);
+        assert_eq!(sofa.machine.on(), ["TV"]);
+        sofa.look(1);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    #[test]
+    fn nobody_is_moved_away_while_editing() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.shared.listen(false, true);
+        sofa.controller(false);
+        sofa.look(9);
+        assert_eq!(sofa.machine.on(), ["TV"]);
+        // danach holt es das nach, außer der Controller ist wieder an
+        sofa.shared.listen(false, false);
+        sofa.look(1);
         assert_eq!(sofa.machine.on(), ALL);
     }
 

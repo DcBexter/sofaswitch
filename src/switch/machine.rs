@@ -9,8 +9,11 @@ pub trait Machine: Sync {
     type Windows;
 
     fn monitors(&self) -> Result<Vec<Monitor>, String>;
-    /// Schaltet die Monitore um und wartet, bis sie so weit sind.
-    fn arrange(&self, now: &[Monitor], wanted: &[Monitor]) -> Result<(), String>;
+    /// Schaltet die Monitore um und wartet, bis sie so weit sind. Nur mit `lasting` gilt die Anordnung auch nach einem
+    /// Neustart, soweit das System den Unterschied kennt.
+    fn arrange(&self, now: &[Monitor], wanted: &[Monitor], lasting: bool) -> Result<(), String>;
+    /// Die Anordnung, die gerade gilt, gilt ab jetzt auch nach einem Neustart.
+    fn make_lasting(&self) -> Result<(), String>;
     /// Wo die Fenster gerade stehen.
     fn windows(&self) -> Self::Windows;
     fn place(&self, windows: &Self::Windows, along: bool);
@@ -41,8 +44,12 @@ impl Machine for Computer {
         display::monitors()
     }
 
-    fn arrange(&self, now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
-        display::apply(now, wanted)
+    fn arrange(&self, now: &[Monitor], wanted: &[Monitor], lasting: bool) -> Result<(), String> {
+        display::apply(now, wanted, lasting)
+    }
+
+    fn make_lasting(&self) -> Result<(), String> {
+        display::make_lasting()
     }
 
     fn windows(&self) -> desktop::Windows {

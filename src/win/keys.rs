@@ -54,9 +54,28 @@ pub fn modifiers(hotkey: Hotkey) -> HOT_KEY_MODIFIERS {
     held.iter().filter(|part| part.0).fold(MOD_NOREPEAT, |all, part| all | part.1)
 }
 
+/// Das Kürzel, wie Windows es in `WM_HOTKEY` nennt: unten, was dazu gedrückt ist, darüber die Taste.
+pub fn from_message(l: isize) -> Hotkey {
+    let has = |part: HOT_KEY_MODIFIERS| l as u32 & part.0 != 0;
+    Hotkey {
+        ctrl: has(MOD_CONTROL),
+        alt: has(MOD_ALT),
+        shift: has(MOD_SHIFT),
+        win: has(MOD_WIN),
+        key: (l as u32 >> 16) as u16,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hotkey_comes_back_from_windows() {
+        let hotkey = Hotkey { ctrl: true, win: true, key: 0x57, ..Default::default() };
+        let message = u32::from(hotkey.key) << 16 | (modifiers(hotkey).0 & !MOD_NOREPEAT.0);
+        assert_eq!(from_message(message as isize), hotkey);
+    }
 
     #[test]
     fn every_key_has_a_name() {

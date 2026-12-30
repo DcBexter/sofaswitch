@@ -57,6 +57,10 @@ impl Fake {
     pub fn on(&self) -> Vec<String> {
         self.set(|state| on(&state.now.monitors))
     }
+
+    pub fn saved(&self) -> Vec<String> {
+        self.set(|state| on(&state.saved))
+    }
 }
 
 fn on(all: &[Monitor]) -> Vec<String> {
@@ -76,13 +80,20 @@ impl Machine for Fake {
         })
     }
 
-    fn arrange(&self, _: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
+    fn arrange(&self, _: &[Monitor], wanted: &[Monitor], lasting: bool) -> Result<(), String> {
         self.set(|state| {
             state.answers.pop_front().unwrap_or(Ok(()))?;
             state.now.monitors = wanted.to_vec();
-            state.saved = wanted.to_vec();
+            if lasting {
+                state.saved = wanted.to_vec();
+            }
             Ok(())
         })
+    }
+
+    fn make_lasting(&self) -> Result<(), String> {
+        self.set(|state| state.saved = state.now.monitors.clone());
+        Ok(())
     }
 
     fn windows(&self) {}
