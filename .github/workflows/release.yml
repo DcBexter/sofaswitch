@@ -85,6 +85,15 @@ jobs:
           # ohne Installation zu starten, und das, was die Update-Funktion lädt
           Copy-Item target\release\sofaswitch.exe dist\SofaSwitch.exe
           Copy-Item target\LIZENZEN.txt dist
+      # rust-release.yml veröffentlicht alles, was paket-* heißt. Vor der Probe, denn die startet auch frühere
+      # Versionen, und keine soll die neuen Dateien noch ändern können. Scheitert die Probe, gibt es kein Release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paket-Windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0 # schon gepackt
       - name: Installieren, starten, entfernen
         timeout-minutes: 10
         run: ./packaging/pruefen.ps1
@@ -96,14 +105,6 @@ jobs:
             ${{ runner.temp }}/start.png
             ${{ runner.temp }}/menu.png
           retention-days: 7
-      # rust-release.yml veröffentlicht alles, was paket-* heißt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: paket-Windows
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0 # schon gepackt
 
   linux:
     name: Bauen (Linux)
