@@ -3,7 +3,7 @@ use crate::scene::big_picture;
 use crate::text::tf;
 use std::path::Path;
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_CANCELLED};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -65,11 +65,16 @@ fn is_running(program: &Path) -> bool {
     else {
         return false;
     };
-    // Name gleich, Ordner nicht zu lesen: eher dasselbe Programm als ein anderes
-    any_process(|running, id| {
-        name.eq_ignore_ascii_case(running)
-            && path_of(id).is_none_or(|path| path.eq_ignore_ascii_case(&program.to_string_lossy()))
-    })
+    any_process(|running, id| name.eq_ignore_ascii_case(running) && is_process_of(id, program))
+}
+
+fn is_process_of(id: u32, program: &Path) -> bool {
+    match path_of(id) {
+        Ok(path) => path.eq_ignore_ascii_case(&program.to_string_lossy()),
+        // Name gleich, Ordner nicht zu lesen: eher dasselbe Programm als ein anderes. Jeder andere Fehler heißt, dass der
+        // Prozess gerade geendet hat. Er steht dann noch in der Liste.
+        Err(error) => error.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    }
 }
 
 fn is_named_running(name: &str) -> bool {
@@ -94,17 +99,18 @@ fn any_process(is_it: impl Fn(&str, u32) -> bool) -> bool {
     }
 }
 
-fn path_of(process: u32) -> Option<String> {
-    let mut path = vec![0u16; 1024];
+fn path_of(process: u32) -> windows::core::Result<String> {
+    // länger wird unter Windows kein Pfad
+    let mut path = vec![0u16; 32_768];
     let mut length = path.len() as u32;
     // SAFETY: `length` nennt den Platz in `path`, und das Handle wird wieder geschlossen
     unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process)?;
         let read = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
         let _ = CloseHandle(handle);
-        read.ok()?;
+        read?;
     }
-    Some(String::from_utf16_lossy(&path[..length as usize]))
+    Ok(String::from_utf16_lossy(&path[..length as usize]))
 }
 
 #[cfg(test)]
@@ -117,6 +123,17 @@ mod tests {
         assert!(is_running(&own));
         assert!(!is_running(&Path::new(r"C:\anderswo").join(own.file_name().unwrap())));
         assert!(!is_running(Path::new("steam://rungameid/1")));
+    }
+
+    #[test]
+    fn a_program_that_has_just_ended_is_not_running() {
+        let shell = std::path::PathBuf::from(std::env::var_os("ComSpec").unwrap());
+        let mut child = std::process::Command::new(&shell).args(["/c", "exit"]).spawn().unwrap();
+        child.wait().unwrap();
+        // `child` hält den Prozess noch fest, die Nummer gehört also niemand anderem
+        assert!(!is_process_of(child.id(), &shell));
+        // Windows vergibt diese Nummer nie
+        assert!(!is_process_of(u32::MAX - 3, &shell));
     }
 
     #[test]
