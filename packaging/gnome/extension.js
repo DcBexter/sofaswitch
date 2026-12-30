@@ -1,12 +1,12 @@
-// Nimmt nach einem Szenenwechsel Fenster und Mauszeiger mit. GNOME erlaubt das unter Wayland nur Erweiterungen.
+// Nimmt nach einem Wechsel der Szene Fenster und Mauszeiger mit. GNOME erlaubt das unter Wayland nur Erweiterungen.
 // Das Programm ruft sie über D-Bus auf (src/linux/gnome.rs), von selbst tut sie nichts.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const NAME = 'io.github.dcbexter.Szenenwechsel.Gnome';
-const PATH = '/io/github/dcbexter/Szenenwechsel/Gnome';
+const NAME = 'io.github.dcbexter.SofaSwitch.Gnome';
+const PATH = '/io/github/dcbexter/SofaSwitch/Gnome';
 // Ein Monitor steht hier für seine linke obere Ecke.
 const INTERFACE = `<node><interface name="${NAME}">
   <method name="MoveWindows">
@@ -74,7 +74,7 @@ class Service {
     }
 }
 
-export default class SzenenwechselExtension extends Extension {
+export default class SofaSwitchExtension extends Extension {
     enable() {
         this._service = Gio.DBusExportedObject.wrapJSObject(INTERFACE, new Service());
         this._service.export(Gio.DBus.session, PATH);

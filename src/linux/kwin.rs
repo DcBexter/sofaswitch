@@ -131,9 +131,9 @@ if (workspace.windowList) {{
 
 /// Schickt alle Fenster eines Monitors auf einen anderen. KWin behält dabei Größe und Zustand.
 pub fn move_windows(from: Area, to: Area) -> Result<(), String> {
-    const NAME: &str = "szenenwechsel";
+    const NAME: &str = "sofaswitch";
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, Into::into);
-    let file = folder.join(format!("szenenwechsel-{}.js", std::process::id()));
+    let file = folder.join(format!("sofaswitch-{}.js", std::process::id()));
     std::fs::write(&file, script(from, to)).map_err(|error| error.to_string())?;
     let run = || -> zbus::Result<()> {
         let bus = bus().map_err(zbus::Error::Failure)?;
@@ -188,7 +188,7 @@ pub fn can_move_pointer() -> bool {
 
 pub fn move_pointer((x, y): (i32, i32)) {
     if let Some((_connection, mut queue, pointer)) = pointer() {
-        pointer.authenticate("Szenenwechsel".into(), "Mauszeiger auf den neuen Hauptmonitor setzen".into());
+        pointer.authenticate("SofaSwitch".into(), "Mauszeiger auf den neuen Hauptmonitor setzen".into());
         pointer.pointer_motion_absolute(x.into(), y.into());
         // wartet, bis KWin damit fertig ist
         let _ = queue.roundtrip(&mut Ignore);

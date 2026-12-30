@@ -13,6 +13,7 @@ use super::tray::{CLASS, SHOW};
 pub fn is_second(wait: bool) -> bool {
     // SAFETY: der Name endet mit 0
     unsafe {
+        // noch der frühere Name des Programms, so finden sich alte und neue Version
         let Ok(mutex) = CreateMutexW(None, true, w!(r"Local\Szenenwechsel")) else { return false };
         if GetLastError() != ERROR_ALREADY_EXISTS {
             return false;

@@ -153,9 +153,9 @@ fn say(title: &str, text: &str) {
     let send = || -> zbus::Result<u32> {
         let bus = bus().map_err(zbus::Error::Failure)?;
         let service = Proxy::new(bus, SERVICE, "/org/freedesktop/Notifications", SERVICE)?;
-        let hints: HashMap<&str, Value> = HashMap::from([("desktop-entry", "szenenwechsel".into())]);
+        let hints: HashMap<&str, Value> = HashMap::from([("desktop-entry", "sofaswitch".into())]);
         let actions: &[&str] = &[];
-        service.call("Notify", &(NAME, 0u32, "szenenwechsel", title, text, actions, hints, -1i32))
+        service.call("Notify", &(NAME, 0u32, "sofaswitch", title, text, actions, hints, -1i32))
     };
     let _ = send();
 }
@@ -260,7 +260,7 @@ impl ksni::Tray for Icon {
     const MENU_ON_ACTIVATE: bool = true;
 
     fn id(&self) -> String {
-        "szenenwechsel".into()
+        "sofaswitch".into()
     }
 
     fn title(&self) -> String {

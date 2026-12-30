@@ -1,26 +1,26 @@
-<!-- en: Switches main display, sound and windows with one click or hotkey -->
-<h1 align="center"><img src="packaging/logo.png" alt="Szenenwechsel" width="800"></h1>
+<!-- en: Switches displays, sound and windows with one click, hotkey or controller -->
+<h1 align="center"><img src="packaging/logo.png" alt="SofaSwitch" width="800"></h1>
 
 <p align="center">
-<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/DcBexter/szenenwechsel?label=Version" alt="Version"></a>
-<a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/szenenwechsel/ci.yml?branch=main&amp;label=Build" alt="Build"></a>
-<a href="../../actions/workflows/github-code-scanning/codeql"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/szenenwechsel/github-code-scanning%2Fcodeql?label=Sicherheit" alt="Sicherheit"></a>
-<a href="../../releases"><img src="https://img.shields.io/github/downloads/DcBexter/szenenwechsel/total?label=Downloads" alt="Downloads"></a>
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/DcBexter/sofaswitch?label=Version" alt="Version"></a>
+<a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/sofaswitch/ci.yml?branch=main&amp;label=Build" alt="Build"></a>
+<a href="../../actions/workflows/github-code-scanning/codeql"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/sofaswitch/github-code-scanning%2Fcodeql?label=Sicherheit" alt="Sicherheit"></a>
+<a href="../../releases"><img src="https://img.shields.io/github/downloads/DcBexter/sofaswitch/total?label=Downloads" alt="Downloads"></a>
 <a href="https://ko-fi.com/DcBexter"><img src="https://img.shields.io/badge/Ko--fi-unterst%C3%BCtzen-FF5E5B?logo=kofi&amp;logoColor=white" alt="Ko-fi"></a>
 </p>
 
-<p align="center"><b>Schaltet Monitore, Ton und Fenster mit einem Klick oder Tastenkürzel um</b><br>
+<p align="center"><b>Schaltet Monitore, Ton und Fenster mit einem Klick, Tastenkürzel oder Controller um</b><br>
 Für Windows und Linux, kostenlos und ohne Anmeldung</p>
 
 Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher sitzen: Eine Szene merkt sich, welche Monitore an sind, welcher der Hauptmonitor ist und wo der Ton herauskommt. Ein Klick oder ein Tastenkürzel stellt alles um, und die offenen Fenster und der Mauszeiger kommen mit. Ist der Fernseher in einer Szene aus, bleibt dort auch kein Fenster unsichtbar liegen.
 
 ## Herunterladen
 
-- **Windows 10/11:** [Szenenwechsel-Setup.exe](../../releases/latest/download/Szenenwechsel-Setup.exe) herunterladen, starten und auf **Installieren** klicken. Beim ersten Mal fragt das Setup, ob nur für Sie oder für alle Benutzer dieses Computers. Danach liegt das Programm auf dem Desktop und im Startmenü. Warnt Windows vorher: „Weitere Informationen“ → „Trotzdem ausführen“.
-- **Windows ohne Installation:** [Szenenwechsel.exe](../../releases/latest/download/Szenenwechsel.exe) herunterladen und starten.
-- **Ubuntu ab 22.04, Debian ab 12, Linux Mint:** [Szenenwechsel-Linux-amd64.deb](../../releases/latest/download/Szenenwechsel-Linux-amd64.deb) herunterladen und mit `sudo apt install ./Szenenwechsel-Linux-amd64.deb` installieren.
-- **Fedora, openSUSE:** [Szenenwechsel-Linux-x86_64.rpm](../../releases/latest/download/Szenenwechsel-Linux-x86_64.rpm) herunterladen und mit `sudo dnf install ./Szenenwechsel-Linux-x86_64.rpm` installieren, in openSUSE mit `sudo zypper install --allow-unsigned-rpm ./Szenenwechsel-Linux-x86_64.rpm`.
-- **Anderes Linux:** [Szenenwechsel-Linux-x86_64.tar.gz](../../releases/latest/download/Szenenwechsel-Linux-x86_64.tar.gz) entpacken und `bin/szenenwechsel` starten.
+- **Windows 10/11:** [SofaSwitch-Setup.exe](../../releases/latest/download/SofaSwitch-Setup.exe) herunterladen, starten und auf **Installieren** klicken. Beim ersten Mal fragt das Setup, ob nur für Sie oder für alle Benutzer dieses Computers. Danach liegt das Programm auf dem Desktop und im Startmenü. Warnt Windows vorher: „Weitere Informationen“ → „Trotzdem ausführen“.
+- **Windows ohne Installation:** [SofaSwitch.exe](../../releases/latest/download/SofaSwitch.exe) herunterladen und starten.
+- **Ubuntu ab 22.04, Debian ab 12, Linux Mint:** [SofaSwitch-Linux-amd64.deb](../../releases/latest/download/SofaSwitch-Linux-amd64.deb) herunterladen und mit `sudo apt install ./SofaSwitch-Linux-amd64.deb` installieren.
+- **Fedora, openSUSE:** [SofaSwitch-Linux-x86_64.rpm](../../releases/latest/download/SofaSwitch-Linux-x86_64.rpm) herunterladen und mit `sudo dnf install ./SofaSwitch-Linux-x86_64.rpm` installieren, in openSUSE mit `sudo zypper install --allow-unsigned-rpm ./SofaSwitch-Linux-x86_64.rpm`.
+- **Anderes Linux:** [SofaSwitch-Linux-x86_64.tar.gz](../../releases/latest/download/SofaSwitch-Linux-x86_64.tar.gz) entpacken und `bin/sofaswitch` starten.
 
 ## So geht’s
 
@@ -45,7 +45,7 @@ Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf 
 - Die Erweiterung für GNOME ist ab GNOME 45 im Paket dabei: Im Fenster auf **Erweiterung einschalten** klicken und einmal ab- und wieder anmelden.
 - KDE und GNOME sind hier mit Wayland gemeint, Cinnamon, Xfce und MATE mit X11. Das ist überall die Voreinstellung.
 - Was auf Ihrem Desktop nicht geht, sagt auch das Programm selbst.
-- Ohne Tastenkürzel hilft der Befehl `szenenwechsel --scene "Fernseher"`. Er lässt sich in den Einstellungen des Desktops auf eine Taste legen.
+- Ohne Tastenkürzel hilft der Befehl `sofaswitch --scene "Fernseher"`. Er lässt sich in den Einstellungen des Desktops auf eine Taste legen.
 
 ## Gut zu wissen
 
@@ -57,9 +57,9 @@ Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf 
 - **Controller wieder aus?** Je Szene geht es nach 10 Sekunden bis 5 Minuten zurück oder gar nicht. Kommt er vorher wieder oder hat inzwischen jemand selbst etwas umgestellt, bleibt alles.
 - **Empfänger, der immer steckt?** Dann merkt der Computer oft nicht, wann der Controller angeht. Dafür gibt es die Tasten auf dem Controller, etwa Ansicht + Menü eine Sekunde halten. Unter Windows geht das mit Controllern von Xbox und solchen, die sich so verhalten.
 - **Im Hintergrund:** Schließt man das Fenster, läuft das Programm im Infobereich weiter. Beenden lässt es sich dort im Menü.
-- **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. Unter **Hilfe → Über Szenenwechsel** lassen sich auch frühere wählen.
-- **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Hilfe → Über Szenenwechsel** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
-- **Entfernen:** in Windows über **Einstellungen → Apps**, in Ubuntu, Debian und Mint mit `sudo apt remove szenenwechsel`, in Fedora mit `sudo dnf remove szenenwechsel`, in openSUSE mit `sudo zypper remove szenenwechsel`. Ohne Installation: im Programm **Mit Windows starten** oder **Beim Anmelden starten** abschalten und die Datei löschen. Die Einstellungen bleiben in `%APPDATA%\Szenenwechsel`, unter Linux in `~/.config/szenenwechsel`.
+- **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. Unter **Hilfe → Über SofaSwitch** lassen sich auch frühere wählen.
+- **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Hilfe → Über SofaSwitch** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
+- **Entfernen:** in Windows über **Einstellungen → Apps**, in Ubuntu, Debian und Mint mit `sudo apt remove sofaswitch`, in Fedora mit `sudo dnf remove sofaswitch`, in openSUSE mit `sudo zypper remove sofaswitch`. Ohne Installation: im Programm **Mit Windows starten** oder **Beim Anmelden starten** abschalten und die Datei löschen. Die Einstellungen bleiben in `%APPDATA%\SofaSwitch`, unter Linux in `~/.config/sofaswitch`.
 
 ## Einblicke
 
@@ -72,4 +72,4 @@ Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf 
 
 ---
 
-[MIT-Lizenz](LICENSE) · [Lizenzen der Bibliotheken](../../releases/latest/download/LIZENZEN.txt) · [Fehler melden](../../issues) · [Sicherheitslücke melden](SECURITY.md) · [Mitentwickeln](CONTRIBUTING.md) · [Weitere Programme](https://dcbexter.github.io)
+[English](README.en.md) · [MIT-Lizenz](LICENSE) · [Lizenzen der Bibliotheken](../../releases/latest/download/LIZENZEN.txt) · [Fehler melden](../../issues) · [Sicherheitslücke melden](SECURITY.md) · [Mitentwickeln](CONTRIBUTING.md) · [Weitere Programme](https://dcbexter.github.io)

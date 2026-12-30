@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
-//! Szenenwechsel: schaltet Hauptmonitor, Ton und Fenster gemeinsam um, aus dem Infobereich oder mit einem Tastenkürzel.
+//! SofaSwitch: schaltet Monitore, Ton und Fenster gemeinsam um, aus dem Infobereich, mit einem Tastenkürzel oder einem
+//! Controller.
 //!
 //! - `--hidden` startet ohne Fenster, so ruft es der Eintrag im Autostart auf
 //! - `--quit` beendet das laufende Programm, das braucht das Setup
@@ -11,6 +12,7 @@
 //! Aussehen, Einstellungen und Updates kommen aus https://github.com/DcBexter/rust-bausteine.
 mod arrange;
 mod controller;
+mod former;
 mod key_names;
 mod layout;
 mod messages;
@@ -33,8 +35,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::channel;
 use system::{autostart, single};
-pub const NAME: &str = "Szenenwechsel";
-const ABOUT: &str = "Switches main display, sound and windows with one click or hotkey";
+pub const NAME: &str = "SofaSwitch";
+const ABOUT: &str = "Switches displays, sound and windows with one click, hotkey or controller";
 
 /// Die Dateinamen nie ändern: Veröffentlichte Versionen suchen genau danach.
 pub const PROGRAM: Program = Program {
@@ -43,13 +45,13 @@ pub const PROGRAM: Program = Program {
     repo: env!("CARGO_PKG_REPOSITORY"),
     version: env!("CARGO_PKG_VERSION"),
     licence: include_str!("../LICENSE"),
-    exe: "Szenenwechsel.exe",
-    tar_gz: "Szenenwechsel-Linux-x86_64.tar.gz",
-    deb: "Szenenwechsel-Linux-amd64.deb",
-    rpm: "Szenenwechsel-Linux-x86_64.rpm",
+    exe: "SofaSwitch.exe",
+    tar_gz: "SofaSwitch-Linux-x86_64.tar.gz",
+    deb: "SofaSwitch-Linux-amd64.deb",
+    rpm: "SofaSwitch-Linux-x86_64.rpm",
     licences: "LIZENZEN.txt",
-    in_archive: "bin/szenenwechsel",
-    packaged: "/usr/bin/szenenwechsel",
+    in_archive: "bin/sofaswitch",
+    packaged: "/usr/bin/sofaswitch",
     companions: &[],
     start_args: &["--replace"],
     terminal: false,
@@ -63,7 +65,7 @@ pub static REPLACED: AtomicBool = AtomicBool::new(false);
 /// Die deutsche Fassung der Texte aus dem Update-Fenster.
 fn german(english: &'static str) -> &'static str {
     if english == ABOUT {
-        return "Schaltet Monitore, Ton und Fenster mit einem Klick oder Tastenkürzel um";
+        return "Schaltet Monitore, Ton und Fenster mit einem Klick, Tastenkürzel oder Controller um";
     }
     TEXTS.iter().find(|text| text.0 == english).map_or(english, |text| text.1)
 }
@@ -75,7 +77,11 @@ fn main() -> ExitCode {
         single::quit_other();
         return ExitCode::SUCCESS;
     }
-    let file = settings::folder(NAME, "szenenwechsel").unwrap_or_default().join("settings.json");
+    if let Some(new) = former::successor() {
+        let started = std::process::Command::new(new).args(&args).spawn();
+        return if started.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    let file = settings::folder(NAME, "sofaswitch").unwrap_or_default().join("settings.json");
     if let Some(name) = value_of(&args, "--scene")
         && let Some(code) = single::switch_other(&name, &file)
     {
@@ -87,6 +93,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     system::set_up();
+    if shot.is_none() {
+        former::copy_settings(&file);
+        autostart::rename_former();
+    }
 
     let (open, wanted) = channel();
     if let Some(path) = shot {
@@ -124,7 +134,7 @@ fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, No
         .with_min_inner_size([560.0, 480.0])
         .with_icon(icon.clone())
         // so findet Linux den Starter und damit Symbol und Namen
-        .with_app_id("szenenwechsel");
+        .with_app_id("sofaswitch");
     let options = || eframe::NativeOptions { viewport: viewport.clone(), ..Default::default() };
     shared.is_open.store(true, Relaxed);
     let run = rust_bausteine::window::run(

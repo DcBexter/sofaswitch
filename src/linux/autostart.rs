@@ -7,7 +7,7 @@ pub const HIDDEN: &str = "--hidden";
 
 fn file() -> Option<PathBuf> {
     // settings::folder kennt schon den Ordner für Einstellungen, auch wenn er woanders liegt
-    Some(settings::folder("", "autostart")?.join("szenenwechsel.desktop"))
+    Some(settings::folder("", "autostart")?.join("sofaswitch.desktop"))
 }
 
 /// In Anführungszeichen, wie es die Regeln für Starter verlangen.
@@ -26,7 +26,7 @@ fn quoted(path: &str) -> String {
 /// Mit `TryExec` überspringen die Desktops den Eintrag, wenn das Programm entfernt ist.
 fn entry(program: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Szenenwechsel\nTryExec={}\nExec={} {HIDDEN}\nIcon=szenenwechsel\n\
+        "[Desktop Entry]\nType=Application\nName=SofaSwitch\nTryExec={}\nExec={} {HIDDEN}\nIcon=sofaswitch\n\
          Terminal=false\n",
         program.replace('\\', "\\\\"),
         quoted(program)
@@ -57,6 +57,17 @@ pub fn set(on: bool) -> Result<(), String> {
     file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, text)).map_err(failed)
 }
 
+/// Der Eintrag aus der Zeit, als das Programm Szenenwechsel hieß. Steht darin mehr, hat ihn der Desktop abgeschaltet.
+pub fn rename_former() {
+    let Some(former) = file().map(|file| file.with_file_name("szenenwechsel.desktop")) else { return };
+    if let Ok(text) = std::fs::read_to_string(&former) {
+        let is_off = text.contains("Hidden=true") || text.contains("Autostart-enabled=false");
+        if is_off || set(true).is_ok() {
+            let _ = std::fs::remove_file(former);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +76,6 @@ mod tests {
     fn paths_are_quoted() {
         assert_eq!(quoted("/opt/Mein Ordner/a"), "\"/opt/Mein Ordner/a\"");
         assert_eq!(quoted("/a$b%"), "\"/a\\\\$b%%\"");
-        assert!(entry("/usr/bin/szenenwechsel").contains("Exec=\"/usr/bin/szenenwechsel\" --hidden\n"));
+        assert!(entry("/usr/bin/sofaswitch").contains("Exec=\"/usr/bin/sofaswitch\" --hidden\n"));
     }
 }
