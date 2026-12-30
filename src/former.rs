@@ -46,11 +46,11 @@ fn copy(from: &Path, to: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_folder::TestFolder;
 
     #[test]
     fn what_was_there_moves_along() {
-        let folder = std::env::temp_dir().join(format!("sofaswitch-former-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
+        let folder = TestFolder::new("former");
         let old = folder.join(EXE);
         assert_eq!(beside(&old), None, "ohne das neue Programm läuft es selbst");
         let new = folder.join(crate::PROGRAM.exe);
@@ -66,14 +66,13 @@ mod tests {
         std::fs::write(&from, "älter").unwrap();
         copy(&from, &to);
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "alt", "nur beim ersten Mal");
-        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// Eine Datei, deren Lesen mittendrin scheitert: Die halbe Kopie gälte sonst für immer als die Einstellungen.
     #[cfg(target_os = "linux")]
     #[test]
     fn half_a_copy_does_not_count() {
-        let folder = std::env::temp_dir().join(format!("sofaswitch-half-{}", std::process::id()));
+        let folder = TestFolder::new("half");
         let to = folder.join("settings.json");
         copy(Path::new("/proc/self/mem"), &to);
         assert!(!to.exists());
@@ -81,7 +80,6 @@ mod tests {
         std::fs::write(folder.join("alt.json"), "alt").unwrap();
         copy(&folder.join("alt.json"), &to);
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "alt");
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "nichts bleibt liegen");
-        std::fs::remove_dir_all(folder).unwrap();
+        assert_eq!(std::fs::read_dir(&*folder).unwrap().count(), 2, "nichts bleibt liegen");
     }
 }

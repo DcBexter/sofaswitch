@@ -2,6 +2,7 @@
 use super::*;
 use crate::scene::{Device, Hotkey, Scene};
 use crate::shared::Choice;
+use crate::test_folder::TestFolder;
 use crate::{controller::button, example};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -16,16 +17,17 @@ const HD: [f32; 2] = [760.0, 620.0];
 type Window = Harness<'static, App>;
 
 /// Einstellungen gibt es im Programm nur einmal, deshalb kommen diese Tests nacheinander an die Reihe.
-fn alone() -> MutexGuard<'static, ()> {
+/// Ihr Ordner geht, bevor der nächste beginnt.
+fn alone() -> (TestFolder, MutexGuard<'static, ()>) {
     static ONE: Mutex<()> = Mutex::new(());
-    ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    let one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    (TestFolder::new("ui"), one)
 }
 
 /// Fragt nichts vom eigenen Rechner ab und schaltet nichts um.
 fn window(size: [f32; 2]) -> Window {
-    let folder = std::env::temp_dir().join(format!("sofaswitch-ui-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let shared = Shared::new(folder.join("settings.json"), Default::default(), channel().0);
+    let file = TestFolder::path("ui").join("settings.json");
+    let shared = Shared::new(file, Default::default(), channel().0);
     let (mut conf, now) = example();
     crate::scene::set_hotkey_ids(&mut conf.scenes);
     conf.update.off = true;

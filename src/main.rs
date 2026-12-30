@@ -17,6 +17,8 @@ mod switch;
 #[cfg_attr(windows, path = "win/mod.rs")]
 #[cfg_attr(not(windows), path = "linux/mod.rs")]
 mod system;
+#[cfg(test)]
+mod test_folder;
 mod text;
 mod ui;
 
@@ -429,12 +431,12 @@ mod tests {
     /// „--scene“ antwortet in der Sprache, die im Programm eingestellt ist.
     #[test]
     fn an_answer_comes_in_the_chosen_language() {
-        let file = std::env::temp_dir().join(format!("sofaswitch-language-{}.json", std::process::id()));
+        let folder = test_folder::TestFolder::new("language");
+        let file = folder.join("settings.json");
         assert_eq!(language_for(&Args::default(), &file), "");
         settings::save(&file, &Conf { language: "en".into(), ..Default::default() }).unwrap();
         assert_eq!(language_for(&Args::default(), &file), "en");
         assert_eq!(language_for(&Args { language: Some("de".into()), ..Default::default() }, &file), "de");
-        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

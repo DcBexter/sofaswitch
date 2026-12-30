@@ -554,12 +554,27 @@ mod tests {
     use crate::controller::USB;
     use crate::layout::tests::only;
     use crate::switch::fake::{Fake, device};
+    use crate::test_folder::TestFolder;
 
-    fn shared(scenes: &[Scene]) -> Shared {
+    /// mit einem eigenen Ordner für die Einstellungen
+    struct Own {
+        shared: Shared,
+        _folder: TestFolder,
+    }
+
+    impl std::ops::Deref for Own {
+        type Target = Shared;
+
+        fn deref(&self) -> &Shared {
+            &self.shared
+        }
+    }
+
+    fn shared(scenes: &[Scene]) -> Own {
         static COUNT: AtomicU16 = AtomicU16::new(0);
-        let name = format!("sofaswitch-shared-{}-{}.json", std::process::id(), COUNT.fetch_add(1, Relaxed));
+        let folder = TestFolder::new(&format!("shared-{}", COUNT.fetch_add(1, Relaxed)));
         let conf = Conf { scenes: scenes.to_vec(), ..Default::default() };
-        Shared::build(std::env::temp_dir().join(name), conf, channel().0)
+        Own { shared: Shared::build(folder.join("settings.json"), conf, channel().0), _folder: folder }
     }
 
     impl Shared {
@@ -613,7 +628,6 @@ mod tests {
         assert!(shared.now_to(&machine, &before).is_empty());
         assert_eq!(machine.on(), ALL);
         assert_eq!(machine.set(|state| state.now.sound.clone()), Some("Speakers".into()));
-        std::fs::remove_file(shared.file()).unwrap();
     }
 
     #[test]
@@ -661,7 +675,6 @@ mod tests {
             question.answer.send(true).unwrap();
         });
         assert!(shared.conf().scenes[0].kept);
-        let _ = std::fs::remove_file(shared.file());
     }
 
     /// Bis zum Ja darf ein Neustart nicht wieder schwarz beginnen.
@@ -677,7 +690,6 @@ mod tests {
         let machine = Fake::new();
         shared.now_to(&machine, &kept());
         assert_eq!(machine.saved(), ["TV"]);
-        let _ = std::fs::remove_file(shared.file());
     }
 
     /// Beenden, Abmelden oder das Setup, während die Frage noch offen ist
@@ -915,7 +927,6 @@ mod tests {
         // und so stehen sie auch in der Datei
         let saved: Conf = settings::load(shared.file()).ok().flatten().unwrap();
         assert_eq!(saved.scenes[0].hotkey_id, "Living room-2");
-        std::fs::remove_file(shared.file()).unwrap();
     }
 
     /// Eine Szene, die mit dem Controller beginnt und endet.
@@ -925,7 +936,7 @@ mod tests {
 
     struct Sofa {
         machine: Fake,
-        shared: Shared,
+        shared: Own,
         follow: Follow,
         orders: std::sync::mpsc::Receiver<Order>,
     }
