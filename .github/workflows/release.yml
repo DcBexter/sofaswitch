@@ -97,7 +97,9 @@ jobs:
         if: always()
         with:
           name: start-Windows
-          path: ${{ runner.temp }}/start.png
+          path: |
+            ${{ runner.temp }}/start.png
+            ${{ runner.temp }}/menu.png
           retention-days: 7
       # rust-release.yml veröffentlicht alles, was paket-* heißt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

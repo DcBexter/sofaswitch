@@ -30,7 +30,7 @@ The program itself is in German for now. The names of its buttons are given belo
 2. If the scene should turn displays on or off, tick the box next to **Monitore** (displays), untick the ones that should be off, and drag the others to match how they stand.
 3. If you like, choose what starts the scene: a hotkey (**Tastenkürzel**), a controller that turns on (**Startet mit**) or buttons on the controller (**Controller-Tasten**). A program can start with it (**Programm starten**), for example Steam Big Picture. Then click **Speichern** (save).
 4. Create a second scene for the other place, such as "TV".
-5. Switch with the hotkey or by clicking the icon in the system tray next to the clock. Windows hides new icons behind the small arrow; from there you can drag it onto the taskbar.
+5. Switch with the hotkey or by clicking the icon in the system tray next to the clock. On Windows, a double-click on it opens the window. Windows hides new icons behind the small arrow; from there you can drag it onto the taskbar.
 
 ## What works on Linux
 
@@ -59,7 +59,7 @@ Displays, sound, controllers and starting a program work on all five desktops. T
 - **Controller off again?** For each scene, the program goes back after 10 seconds to 5 minutes, or not at all. If the controller returns before that, or someone has changed something in the meantime, everything stays.
 - **A receiver that is always plugged in?** Then the computer often does not notice when the controller turns on. Use the buttons on the controller instead, for example hold View + Menu for a second. On Windows this works with Xbox controllers and those that behave like one.
 - **In the background:** When you close the window, the program keeps running in the system tray. Its menu there lets you quit.
-- **Updates:** The program tells you about new versions and installs them with one click. Under **Hilfe → Über SofaSwitch** (help → about) you can also choose earlier ones.
+- **Updates:** The program tells you about new versions and installs them with one click. **Nach Updates suchen** (look for updates) in the menu of the tray icon checks right away. Under **Hilfe → Über SofaSwitch** (help → about) you can also choose earlier ones.
 - **Privacy:** On start, the program asks GitHub for a new version at most every six hours. You can turn this off under **Hilfe → Über SofaSwitch**. Otherwise it does not go online, and your scenes stay on your computer.
 - **Uninstall:** on Windows under **Settings → Apps**, on Ubuntu, Debian and Mint with `sudo apt remove sofaswitch`, on Fedora with `sudo dnf remove sofaswitch`, on openSUSE with `sudo zypper remove sofaswitch`. Without installation: turn off **Mit Windows starten** (start with Windows) or **Beim Anmelden starten** (start at login) in the program and delete the file. The settings stay in `%APPDATA%\SofaSwitch`, on Linux in `~/.config/sofaswitch`.
 

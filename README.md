@@ -28,7 +28,7 @@ Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher 
 2. Soll die Szene Monitore ein- oder ausschalten, bei **Monitore** den Haken setzen, abwählen, was aus sein soll, und die übrigen mit der Maus so ziehen, wie sie stehen.
 3. Auf Wunsch festlegen, womit die Szene startet: mit einem Tastenkürzel, mit einem Controller, der angeht, oder mit Tasten auf dem Controller. Dazu passt ein Programm, das mitstartet, etwa Steam Big Picture.
 4. Eine zweite Szene für den anderen Platz anlegen, etwa „Fernseher“.
-5. Wechseln: mit dem Tastenkürzel oder mit einem Klick auf das Symbol im Infobereich neben der Uhr. Windows versteckt neue Symbole hinter dem kleinen Pfeil, von dort lässt es sich in die Taskleiste ziehen.
+5. Wechseln: mit dem Tastenkürzel oder mit einem Klick auf das Symbol im Infobereich neben der Uhr. Unter Windows öffnet ein Doppelklick darauf das Fenster. Windows versteckt neue Symbole hinter dem kleinen Pfeil, von dort lässt es sich in die Taskleiste ziehen.
 
 ## Was unter Linux geht
 
@@ -57,7 +57,7 @@ Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf 
 - **Controller wieder aus?** Je Szene geht es nach 10 Sekunden bis 5 Minuten zurück oder gar nicht. Kommt er vorher wieder oder hat inzwischen jemand selbst etwas umgestellt, bleibt alles.
 - **Empfänger, der immer steckt?** Dann merkt der Computer oft nicht, wann der Controller angeht. Dafür gibt es die Tasten auf dem Controller, etwa Ansicht + Menü eine Sekunde halten. Unter Windows geht das mit Controllern von Xbox und solchen, die sich so verhalten.
 - **Im Hintergrund:** Schließt man das Fenster, läuft das Programm im Infobereich weiter. Beenden lässt es sich dort im Menü.
-- **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. Unter **Hilfe → Über SofaSwitch** lassen sich auch frühere wählen.
+- **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. **Nach Updates suchen** im Menü des Symbols sieht sofort nach. Unter **Hilfe → Über SofaSwitch** lassen sich auch frühere wählen.
 - **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Hilfe → Über SofaSwitch** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
 - **Entfernen:** in Windows über **Einstellungen → Apps**, in Ubuntu, Debian und Mint mit `sudo apt remove sofaswitch`, in Fedora mit `sudo dnf remove sofaswitch`, in openSUSE mit `sudo zypper remove sofaswitch`. Ohne Installation: im Programm **Mit Windows starten** oder **Beim Anmelden starten** abschalten und die Datei löschen. Die Einstellungen bleiben in `%APPDATA%\SofaSwitch`, unter Linux in `~/.config/sofaswitch`.
 

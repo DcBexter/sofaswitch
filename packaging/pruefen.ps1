@@ -39,10 +39,44 @@ $null = $app.Handle # sonst bleibt ExitCode leer
 Wait-Window $app
 Start-Sleep 10
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-$pic = [Drawing.Bitmap]::new($b.Width, $b.Height)
-[Drawing.Graphics]::FromImage($pic).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
-$pic.Save("$env:RUNNER_TEMP\start.png")
+function Save-Screen($name) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $pic = [Drawing.Bitmap]::new($b.Width, $b.Height)
+  [Drawing.Graphics]::FromImage($pic).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+  $pic.Save("$env:RUNNER_TEMP\$name.png")
+}
+Save-Screen start
+Close-Window $app
+
+# Klicks auf das Symbol, so wie die Taskleiste sie meldet
+$user = Add-Type -PassThru -Name User -Namespace Probe -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+'@
+$tray = $user::FindWindow('SzenenwechselInfobereich', $null)
+function Send-Icon($event) { $null = $user::PostMessage($tray, 0x8001, 0, $event) }
+$null = $user::SetCursorPos(500, 400)
+Send-Icon 0x203
+Wait-Window $app
+Close-Window $app
+Start-Sleep 1
+# ein Klick allein zeigt nur das Menü
+Send-Icon 0x400
+Start-Sleep 2
+Save-Screen menu
+[Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep 1
+$app.Refresh()
+if ($app.MainWindowTitle) { throw 'Der einfache Klick öffnet das Fenster' }
+# der zweite schließt das Menü und öffnet das Fenster
+Send-Icon 0x400
+Start-Sleep -Milliseconds 200
+$user::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+$user::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+Send-Icon 0x400
+Wait-Window $app
 Close-Window $app
 
 # ein zweiter Start holt das Fenster des ersten zurück, statt ein weiteres Programm zu öffnen

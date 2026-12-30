@@ -563,6 +563,9 @@ impl App {
     }
 
     fn show_updater(&mut self, ctx: &egui::Context) {
+        if self.shared.look_for_updates.swap(false, Relaxed) {
+            self.updater.look(ctx);
+        }
         let event = self.updater.show(ctx, self.logo.id(), &mut self.shared.conf().update);
         match event {
             Some(Event::Save) => self.save(),

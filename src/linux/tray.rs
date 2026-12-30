@@ -3,7 +3,7 @@
 //! Das Symbol zeigt der Desktop, dieses Programm beschreibt es nur (`StatusNotifierItem`). GNOME zeigt es nur mit einer
 //! Erweiterung, die etwa Ubuntu mitbringt.
 use super::{START_WITH, autostart, bus, is_wayland, keys, portal, single};
-use crate::shared::{Shared, lock};
+use crate::shared::{LOOK_FOR_UPDATES, Shared, lock};
 use crate::{NAME, switch};
 use eframe::egui;
 use ksni::blocking::{Handle, TrayMethods};
@@ -298,6 +298,8 @@ impl ksni::Tray for Icon {
         }
         let edit = Box::new(|icon: &mut Self| icon.shared.show_window());
         all.push(StandardItem { label: "Szenen bearbeiten …".into(), activate: edit, ..Default::default() }.into());
+        let look = Box::new(|icon: &mut Self| icon.shared.show_updates());
+        all.push(StandardItem { label: LOOK_FOR_UPDATES.into(), activate: look, ..Default::default() }.into());
         let toggle = Box::new(|icon: &mut Self| match autostart::set(!icon.autostart) {
             Ok(()) => icon.autostart = !icon.autostart,
             Err(problem) => say(NAME, &problem),
