@@ -288,6 +288,11 @@ impl Shared {
         *lock(&self.choice) = Some(choice);
     }
 
+    #[cfg(test)]
+    pub fn pose_switch(&self, scene: Option<&str>) {
+        *lock(&self.pending) = scene.map(str::to_owned).into_iter().collect();
+    }
+
     /// Braucht noch jemand das Fenster für eine Antwort?
     pub fn is_asking(&self) -> bool {
         self.switching().is_some() || lock(&self.choice).is_some() || lock(&self.question).is_some()
@@ -626,6 +631,16 @@ mod tests {
         shared.decline();
         shared.window_closed();
         assert!(wanted.try_recv().is_err() && answered.try_recv() == Ok(false));
+    }
+
+    /// Unter Wayland ohne Portal und unter X11 ohne Zugriff
+    #[cfg(not(windows))]
+    #[test]
+    fn where_no_hotkey_works_every_scene_with_one_knows() {
+        let with = |hotkey| Scene { hotkey, ..tv() };
+        let shared = shared(&[with(Some(Hotkey::default())), with(None), with(Some(Hotkey::default()))]);
+        crate::system::tray::Hotkeys::None.register(&shared);
+        assert_eq!([0, 1, 2].map(|scene| shared.is_taken(scene)), [true, false, true]);
     }
 
     /// Zwischen dem Wechsel und dem Ja bekommt die Szene einen anderen Namen.

@@ -205,7 +205,7 @@ pub fn say(title: &str, text: &str) {
     let _ = send();
 }
 
-enum Hotkeys {
+pub enum Hotkeys {
     X11(Arc<keys::Grabs>),
     Portal(Option<portal::Session>),
     None,
@@ -233,7 +233,7 @@ impl Hotkeys {
         Hotkeys::X11(grabs)
     }
 
-    fn register(&mut self, shared: &Shared) {
+    pub fn register(&mut self, shared: &Shared) {
         let scenes = shared.conf().scenes.clone();
         // Nein im Dialog des Desktops heißt: keines
         let all = || (0..scenes.len()).filter(|index| scenes[*index].hotkey.is_some()).collect();

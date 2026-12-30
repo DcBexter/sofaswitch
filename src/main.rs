@@ -252,10 +252,7 @@ fn run(args: Args) -> ExitCode {
     }
     let file = settings::folder(NAME, "sofaswitch").unwrap_or_default().join("settings.json");
     if let Some(name) = &args.scene {
-        if args.language.is_none() {
-            let conf: Option<Conf> = settings::load(&file).ok().flatten();
-            text::set_language(&conf.unwrap_or_default().language);
-        }
+        text::set_language(&language_for(&args, &file));
         if let Some(code) = single::switch_other(name, &file) {
             return code;
         }
@@ -273,6 +270,12 @@ fn run(args: Args) -> ExitCode {
     }
     stay(file, args.hidden);
     ExitCode::SUCCESS
+}
+
+/// Die Sprache einer Ausgabe, für die das Programm nicht richtig startet. Leer heißt wie im System.
+fn language_for(args: &Args, file: &std::path::Path) -> String {
+    let chosen = || settings::load::<Conf>(file).ok().flatten().unwrap_or_default().language;
+    args.language.clone().unwrap_or_else(chosen)
 }
 
 /// Bleibt im Infobereich, bis jemand das Programm beendet, und öffnet das Fenster, wenn es jemand möchte.
@@ -423,6 +426,17 @@ mod tests {
         }
         assert!(parse(&["--language", "fr"]).unwrap_err().contains("„fr“"));
         assert_eq!(parse(&["--scene", "Sofa"]).is_ok(), cfg!(not(windows)));
+    }
+
+    /// „--scene“ antwortet in der Sprache, die im Programm eingestellt ist.
+    #[test]
+    fn an_answer_comes_in_the_chosen_language() {
+        let file = std::env::temp_dir().join(format!("sofaswitch-language-{}.json", std::process::id()));
+        assert_eq!(language_for(&Args::default(), &file), "");
+        settings::save(&file, &Conf { language: "en".into(), ..Default::default() }).unwrap();
+        assert_eq!(language_for(&Args::default(), &file), "en");
+        assert_eq!(language_for(&Args { language: Some("de".into()), ..Default::default() }, &file), "de");
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

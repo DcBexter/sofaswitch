@@ -603,6 +603,34 @@ fn while_switching_nothing_else_can_be_started() {
     assert!(!is_locked(&window) && !says(&window, "Wechselt zu"));
 }
 
+/// Der Name kommt vom Wechsel selbst, bis er vorbei ist.
+#[test]
+fn a_switch_shows_as_long_as_it_takes() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let (shared, now, ctx) = (window.state().shared, window.state().now.clone(), window.ctx.clone());
+    let look = move || Seen { now: now.clone(), limits: Limits::default(), autostart: false };
+    window.state_mut().watch = Some(Watch::start(&ctx, watch::LOOK_AGAIN, look));
+    shared.pose_switch(Some("Wohnzimmer"));
+    window.run_steps(3);
+    assert!(says(&window, "Wechselt zu „Wohnzimmer“"));
+    shared.pose_switch(None);
+    window.run_steps(3);
+    assert!(!says(&window, "Wechselt zu"));
+}
+
+#[test]
+fn a_scene_whose_hotkey_does_not_work_says_so() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let warnings =
+        |window: &Window| texts(window).iter().filter(|text| text.contains(crate::system::no_hotkey())).count();
+    assert_eq!(warnings(&window), 0);
+    window.state().shared.set_taken(vec![0, 2]);
+    window.run_steps(3);
+    assert_eq!(warnings(&window), 2);
+}
+
 #[test]
 fn a_window_someone_works_in_does_not_close_after_a_question() {
     let _one = alone();
