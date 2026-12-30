@@ -2,13 +2,23 @@
 //! Titelzeile. SofaSwitch merkt sich keine Größe, es gilt also jedes Mal diese.
 #[cfg(windows)]
 use crate::scene::Area;
-#[cfg(any(test, not(windows)))]
 use eframe::egui;
 
 /// so groß, wenn Platz ist
 pub const USUAL: [f32; 2] = [760.0, 720.0];
 /// Kleiner lässt es sich nicht ziehen. Passt mit Taskleiste auch auf Full HD mit 200 %.
 pub const SMALLEST: [f32; 2] = [560.0, 440.0];
+
+pub fn sized(window: egui::ViewportBuilder) -> egui::ViewportBuilder {
+    let window = window.with_min_inner_size(SMALLEST);
+    // Unter Wayland weiß nur der Desktop, wie viel Platz ist. winit richtet sich danach, aber eframe überschreibt das, sobald
+    // hier eine Größe steht. Ohne sind es höchstens 800 x 600.
+    #[cfg(not(windows))]
+    if crate::system::is_wayland() {
+        return window;
+    }
+    window.with_inner_size(USUAL)
+}
 
 /// Vor dem ersten Bild: verkleinert und verschiebt das Fenster, bis es neben der Taskleiste ganz zu sehen ist.
 #[cfg(windows)]
@@ -39,9 +49,12 @@ fn within(outer: Area, work: Area) -> Area {
     smaller.moved(smaller.center(), work)
 }
 
-/// Den Platz bestimmt der Desktop. Auf welchen Monitor das Fenster kommt, sagt er vorher nicht: Es zählt der kleinste.
+/// Auf welchen Monitor das Fenster kommt, sagt der Desktop vorher nicht: Es zählt der kleinste.
 #[cfg(not(windows))]
 pub fn fit(cc: &eframe::CreationContext<'_>) {
+    if crate::system::is_wayland() {
+        return;
+    }
     let Some(window) = cc.winit_window() else { return };
     let sizes = window.available_monitors().map(|monitor| {
         let (size, scale) = (monitor.size(), monitor.scale_factor() as f32);
@@ -54,7 +67,7 @@ pub fn fit(cc: &eframe::CreationContext<'_>) {
     }
 }
 
-/// Wie hoch Leisten und Titelzeile sind, verrät unter Wayland niemand. So viel haben die fünf Desktops höchstens.
+/// So viel nehmen Leisten und Titelzeile auf den fünf Desktops höchstens.
 #[cfg(any(test, not(windows)))]
 fn beside_the_bars(monitor: egui::Vec2) -> egui::Vec2 {
     const BARS: f32 = 100.0;

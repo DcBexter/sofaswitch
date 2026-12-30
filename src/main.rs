@@ -310,9 +310,7 @@ fn stay(file: PathBuf, is_hidden: bool) {
 /// Öffnet das Fenster und kehrt zurück, wenn es zu ist.
 fn show(shared: &'static Shared, note: Option<String>, picture: Option<ui::Picture>) {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png")).expect("icon.png");
-    let viewport = egui::ViewportBuilder::default()
-        .with_inner_size(ui::place::USUAL)
-        .with_min_inner_size(ui::place::SMALLEST)
+    let viewport = ui::place::sized(egui::ViewportBuilder::default())
         .with_icon(icon.clone())
         // so findet Linux den Starter und damit Symbol und Namen
         .with_app_id("sofaswitch");
