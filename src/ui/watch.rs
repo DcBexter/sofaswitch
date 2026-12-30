@@ -4,10 +4,10 @@ use crate::scene::{Limits, Now};
 use crate::switch;
 use crate::system::{self, autostart, sound};
 use eframe::egui;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
-/// So oft sieht das Fenster von selbst nach.
+/// So oft sieht das Fenster von selbst nach, solange es zu sehen ist.
 pub const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
 pub struct Seen {
@@ -16,50 +16,80 @@ pub struct Seen {
     pub autostart: bool,
 }
 
-/// Endet mit dem Fenster.
+struct Order {
+    number: u64,
+    /// Danach soll das Fenster gleich neu zeichnen.
+    is_awaited: bool,
+}
+
+/// Sieht nur auf Auftrag nach, und die kommen beim Zeichnen. Ein verkleinertes Fenster zeichnet nicht, dann ruht auch das
+/// hier. Endet mit dem Fenster.
 pub struct Watch {
-    orders: Sender<u64>,
+    orders: Sender<Order>,
     seen: Receiver<(u64, Seen)>,
-    /// Was vor dem letzten Auftrag abgefragt wurde, gilt nicht mehr.
-    order: u64,
+    every: Duration,
+    /// Der letzte Auftrag. Was davor abgefragt wurde, gilt nicht mehr.
+    number: u64,
+    /// Seine Antwort steht noch aus.
+    is_looking: bool,
+    /// wann die letzte Antwort kam
+    looked: Instant,
 }
 
 impl Watch {
     pub fn start(ctx: &egui::Context, every: Duration, look: impl Fn() -> Seen + Send + 'static) -> Self {
-        let ((orders, wanted), (found, seen)) = (channel::<u64>(), channel());
+        let ((orders, wanted), (found, seen)) = (channel::<Order>(), channel());
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             sound::set_up_thread();
-            let (mut order, mut is_awaited) = (0, true);
-            while found.send((order, look())).is_ok() {
-                // Was das Fenster nicht bestellt hat, holt es sich mit dem nächsten Bild.
-                if is_awaited {
-                    ctx.request_repaint();
+            while let Ok(mut order) = wanted.recv() {
+                for newer in wanted.try_iter() {
+                    order = Order { is_awaited: order.is_awaited || newer.is_awaited, ..newer };
                 }
-                match wanted.recv_timeout(every) {
-                    Ok(new) => (order, is_awaited) = (wanted.try_iter().last().unwrap_or(new), true),
-                    Err(RecvTimeoutError::Timeout) => is_awaited = false,
-                    Err(RecvTimeoutError::Disconnected) => return,
+                if found.send((order.number, look())).is_err() {
+                    return;
+                }
+                // Jedes Bild kostet Strom. Was das Fenster nebenbei bestellt, holt es sich deshalb erst mit dem nächsten.
+                if order.is_awaited {
+                    ctx.request_repaint();
                 }
             }
         });
-        Watch { orders, seen, order: 0 }
+        let mut watch = Watch { orders, seen, every, number: 0, is_looking: false, looked: Instant::now() };
+        watch.look_now();
+        watch
+    }
+
+    fn order(&mut self, is_awaited: bool) {
+        self.number += 1;
+        self.is_looking = true;
+        let _ = self.orders.send(Order { number: self.number, is_awaited });
     }
 
     /// Nicht erst in zwei Sekunden: Es hat sich etwas geändert.
     pub fn look_now(&mut self) {
-        self.order += 1;
-        let _ = self.orders.send(self.order);
+        self.order(true);
     }
 
-    /// Das Neueste, falls es seit dem letzten Mal etwas gab.
-    pub fn take(&self) -> Option<Seen> {
-        self.seen.try_iter().filter(|(order, _)| *order == self.order).last().map(|(_, seen)| seen)
+    /// Bei jedem Bild: das Neueste, falls es seit dem letzten Mal etwas gab. Bestellt auch die nächste Abfrage.
+    pub fn take(&mut self) -> Option<Seen> {
+        let new = self.seen.try_iter().filter(|(number, _)| *number == self.number).last().map(|(_, seen)| seen);
+        if new.is_some() {
+            (self.is_looking, self.looked) = (false, Instant::now());
+        }
+        let since = self.looked.elapsed();
+        if !self.is_looking && since >= self.every {
+            // war das Fenster länger nicht zu sehen, steht darin noch der alte Stand
+            self.order(since >= 2 * self.every);
+        }
+        new
     }
 
     /// Für das erste Bild. Dauert es länger, kommt das Fenster schon ohne.
-    pub fn first(&self) -> Option<Seen> {
-        self.seen.recv_timeout(Duration::from_millis(300)).ok().map(|(_, seen)| seen)
+    pub fn first(&mut self) -> Option<Seen> {
+        let (_, seen) = self.seen.recv_timeout(Duration::from_millis(300)).ok()?;
+        (self.is_looking, self.looked) = (false, Instant::now());
+        Some(seen)
     }
 }
 
@@ -86,7 +116,7 @@ mod tests {
     #[test]
     fn a_query_that_hangs_holds_nobody() {
         let (answer, waits) = channel();
-        let watch = Watch::start(&egui::Context::default(), LOOK_AGAIN, move || waits.recv().unwrap());
+        let mut watch = Watch::start(&egui::Context::default(), LOOK_AGAIN, move || waits.recv().unwrap());
         let started = Instant::now();
         assert!(watch.first().is_none() && watch.take().is_none());
         assert!(started.elapsed() < Duration::from_secs(2));
@@ -98,31 +128,65 @@ mod tests {
     #[test]
     fn only_an_ordered_query_draws_at_once() {
         let ctx = egui::Context::default();
-        let (looked, looks) = channel();
-        let mut watch = Watch::start(&ctx, Duration::from_millis(10), move || {
-            looked.send(()).unwrap();
-            seen(true)
-        });
-        let wait = |times: usize| looks.iter().take(times).count();
-        wait(3);
+        let mut watch = Watch::start(&ctx, Duration::from_secs(1), || seen(true));
+        let until = Instant::now() + Duration::from_secs(20);
+        let wait = || {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(watch.first().is_some());
+        // das Neuzeichnen kommt kurz nach der Antwort
+        while !ctx.has_requested_repaint() {
+            wait();
+        }
         while ctx.has_requested_repaint() {
             // egui besteht darauf, dass jemand die Texturen abholt
             ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
         }
-        wait(looks.try_iter().count() + 3);
+        while watch.take().is_none() {
+            wait();
+        }
+        std::thread::sleep(Duration::from_millis(50));
         assert!(!ctx.has_requested_repaint());
         watch.look_now();
-        let until = Instant::now() + Duration::from_secs(10);
         while !ctx.has_requested_repaint() {
+            wait();
+        }
+    }
+
+    /// Verkleinert zeichnet das Fenster nicht und holt nichts ab.
+    #[test]
+    fn nobody_looks_while_the_window_is_hidden() {
+        let (looked, looks) = channel();
+        let mut watch = Watch::start(&egui::Context::default(), Duration::from_millis(10), move || {
+            looked.send(()).unwrap();
+            seen(true)
+        });
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut found = 0;
+        while found < 3 {
+            found += usize::from(watch.take().is_some());
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(5));
         }
+        // eine kann noch unterwegs sein
+        std::thread::sleep(Duration::from_millis(100));
+        looks.try_iter().count();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(looks.try_iter().count(), 0);
+        // wieder zu sehen: Das Neueste kommt gleich
+        watch.take();
+        assert!(looks.recv_timeout(Duration::from_secs(10)).is_ok());
     }
 
     #[test]
     fn what_was_seen_before_a_change_does_not_count() {
-        let (answer, waits) = channel();
-        let mut watch = Watch::start(&egui::Context::default(), LOOK_AGAIN, move || waits.recv().unwrap());
+        let ((answer, waits), (begun, has_begun)) = (channel(), channel());
+        let mut watch = Watch::start(&egui::Context::default(), LOOK_AGAIN, move || {
+            begun.send(()).unwrap();
+            waits.recv().unwrap()
+        });
+        has_begun.recv().unwrap();
         watch.look_now();
         answer.send(seen(false)).unwrap();
         answer.send(seen(true)).unwrap();
