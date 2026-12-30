@@ -2,7 +2,7 @@
 //!
 //! Beim Wechsel bleiben hier die Monitore an ihrem Platz, also ziehen danach nur die Fenster vom alten Hauptmonitor um.
 use super::display::{Monitor, main_monitor, monitors};
-use super::{is_wayland, kwin, limits, x11};
+use super::{Desktop, desktop, gnome, is_wayland, kwin, limits, x11};
 
 pub struct Windows {
     main: Option<Monitor>,
@@ -27,10 +27,10 @@ impl Windows {
         };
         let to = if along { new } else { from };
         // ponytail: bleibt still, wenn es nicht klappt, wie bei gesperrten Fenstern unter Windows
-        let _ = if is_wayland() {
-            kwin::move_windows(from, to)
-        } else {
-            x11::place(&self.all, from, to, &now.iter().map(|monitor| monitor.area).collect::<Vec<_>>())
+        let _ = match desktop() {
+            Desktop::Gnome if is_wayland() => gnome::move_windows(from, to),
+            _ if is_wayland() => kwin::move_windows(from, to),
+            _ => x11::place(&self.all, from, to, &now.iter().map(|monitor| monitor.area).collect::<Vec<_>>()),
         };
     }
 
@@ -44,6 +44,10 @@ impl Windows {
 pub fn pointer_to_main() {
     if let Some(main) = main_monitor().filter(|_| limits().pointer.is_none()) {
         let to = main.area.center();
-        if is_wayland() { kwin::move_pointer(to) } else { x11::move_pointer(to) }
+        match desktop() {
+            Desktop::Gnome if is_wayland() => gnome::move_pointer(to),
+            _ if is_wayland() => kwin::move_pointer(to),
+            _ => x11::move_pointer(to),
+        }
     }
 }

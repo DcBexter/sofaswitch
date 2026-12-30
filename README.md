@@ -36,11 +36,12 @@ Hauptmonitor, Ton und das Starten eines Programms gehen auf allen fünf Desktops
 | Desktop | Fenster ziehen mit | Mauszeiger zieht mit | Tastenkürzel | Symbol im Infobereich |
 | --- | --- | --- | --- | --- |
 | KDE Plasma | ja | ja, mit installiertem Paket | ja, KDE fragt einmal nach | ja |
-| GNOME | nein | nein | ja ab GNOME 48, GNOME fragt einmal nach | in Ubuntu ja, sonst mit der Erweiterung [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) |
+| GNOME | ja, mit Erweiterung | ja, mit Erweiterung | ja ab GNOME 48, GNOME fragt einmal nach | in Ubuntu ja, sonst mit der Erweiterung [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) |
 | Cinnamon | ja | ja | ja | ja |
 | Xfce | ja | ja | ja | ja |
-| MATE | ja | ja | ja | nach `gsettings set org.mate.panel enable-sni-support true` und neuer Anmeldung |
+| MATE | ja | ja | ja | ja, das Programm schaltet es auf Klick ein |
 
+- Die Erweiterung für GNOME ist ab GNOME 45 im Paket dabei: Im Fenster auf **Erweiterung einschalten** klicken und einmal ab- und wieder anmelden.
 - KDE und GNOME sind hier mit Wayland gemeint, Cinnamon, Xfce und MATE mit X11. Das ist überall die Voreinstellung.
 - Was auf Ihrem Desktop nicht geht, sagt auch das Programm selbst.
 - Ohne Tastenkürzel hilft der Befehl `szenenwechsel --scene "Fernseher"`. Er lässt sich in den Einstellungen des Desktops auf eine Taste legen.
