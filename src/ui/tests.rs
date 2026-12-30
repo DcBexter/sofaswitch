@@ -27,6 +27,8 @@ fn window(size: [f32; 2]) -> Window {
     conf.update.off = true;
     *shared.conf() = conf;
     shared.set_taken(Vec::new());
+    shared.end_question();
+    shared.choose(None);
     let mut window = Harness::builder().with_size(size).with_theme(egui::Theme::Light).build_eframe(move |cc| {
         let icon = egui::IconData { rgba: vec![0; 4], width: 1, height: 1 };
         let picture = Picture { path: PathBuf::new(), now, dialog: false, settings: false };
@@ -266,6 +268,71 @@ fn the_window_stays_until_the_question_is_answered() {
     assert!(window.state().draft.is_none() && close(&mut window));
 }
 
+fn is_closing(window: &Window) -> bool {
+    let mut sent = window.output().viewport_output.values().flat_map(|viewport| &viewport.commands);
+    sent.any(|command| matches!(command, egui::ViewportCommand::Close))
+}
+
+/// Wer das Fenster schließt, statt zu antworten, sieht vielleicht nichts. Später fragt es niemanden mehr.
+#[test]
+fn closing_the_window_answers_what_it_asks() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let shared = window.state().shared;
+    let answered = shared.pose_question();
+    window.run_steps(5);
+    assert!(says(&window, "Ist alles gut zu sehen?"));
+    assert!(close(&mut window));
+    assert_eq!(answered.try_recv(), Ok(false));
+    shared.end_question();
+    shared.pose_choice(many());
+    window.run_steps(5);
+    assert!(close(&mut window) && shared.choice().is_none());
+}
+
+/// Ein Tastenkürzel wechselt, während jemand eine Szene bearbeitet.
+#[test]
+fn a_switch_in_between_leaves_the_draft_alone() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let shared = window.state().shared;
+    click(&mut window, "Neue Szene");
+    window.event(egui::Event::Text("Sofa".into()));
+    window.run_steps(5);
+    window.state_mut().switching = Some("Wohnzimmer".into());
+    let answered = shared.pose_question();
+    window.run_steps(5);
+    // das Fenster bleibt, und damit auch die Frage nach dem Bild
+    assert!(!close(&mut window) && answered.try_recv().is_err());
+    click(&mut window, "Weiter bearbeiten");
+    click(&mut window, "So lassen");
+    assert_eq!(answered.try_recv(), Ok(true));
+    shared.end_question();
+    window.state_mut().switching = None;
+    window.run_steps(5);
+    assert!(draft(&window).name == "Sofa" && !is_closing(&window));
+}
+
+/// Dieselbe Szene ist gerade offen, wenn jemand bestätigt, dass ein Bild da ist.
+#[test]
+fn saving_keeps_a_yes_that_came_in_between() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    edit(&mut window, 1);
+    window.state().shared.conf().scenes[1].kept = true;
+    window.state_mut().draft.as_mut().unwrap().scene.name = "Sofa".into();
+    window.run_steps(5);
+    click(&mut window, "Speichern");
+    let scene = window.state().shared.conf().scenes[1].clone();
+    assert!(scene.kept && scene.name == "Sofa");
+    // eine andere Anordnung muss sich erst bewähren
+    edit(&mut window, 1);
+    window.state_mut().draft.as_mut().unwrap().scene.layout[0].area.left += 100;
+    window.run_steps(5);
+    click(&mut window, "Speichern");
+    assert!(!window.state().shared.conf().scenes[1].kept);
+}
+
 #[test]
 fn a_scroll_bar_says_that_the_dialog_goes_on() {
     let _one = alone();
@@ -467,10 +534,6 @@ fn while_switching_nothing_else_can_be_started() {
 #[test]
 fn a_window_someone_works_in_does_not_close_after_a_question() {
     let _one = alone();
-    let is_closing = |window: &Window| {
-        let mut sent = window.output().viewport_output.values().flat_map(|viewport| &viewport.commands);
-        sent.any(|command| matches!(command, egui::ViewportCommand::Close))
-    };
     for is_working in [true, false] {
         let mut window = window(USUAL);
         if is_working {

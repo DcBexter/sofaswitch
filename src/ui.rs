@@ -168,12 +168,16 @@ impl App {
 
     /// Das Fenster geht zu. Mit offenem Dialog erst nach einer Frage, außer eine neue Version wartet schon.
     fn hold_window(&mut self, ctx: &egui::Context) {
-        let is_closing = ctx.input(|input| input.viewport().close_requested()) && !self.is_replaced();
-        if is_closing && self.draft.as_ref().is_some_and(Draft::is_changed) {
+        if !ctx.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        if !self.is_replaced() && self.draft.as_ref().is_some_and(Draft::is_changed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.stop_entering();
             self.leaving = Some(Leaving::Window);
+            return;
         }
+        self.shared.decline();
     }
 
     fn menu(&mut self, ui: &mut egui::Ui) {

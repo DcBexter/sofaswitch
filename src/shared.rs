@@ -211,9 +211,7 @@ impl Shared {
         // länger als ein Fernseher zum Umschalten braucht, danach endet das Programm trotzdem
         const LONGEST: Duration = Duration::from_secs(25);
         self.closing.store(true, Relaxed);
-        if let Some(question) = self.question() {
-            let _ = question.answer.send(false);
-        }
+        self.decline();
         let started = Instant::now();
         while self.switching().is_some() && started.elapsed() < LONGEST {
             std::thread::sleep(Duration::from_millis(20));
@@ -250,13 +248,30 @@ impl Shared {
         is_seen
     }
 
-    /// Einmal bestätigt, fragt das Programm bei dieser Szene nicht mehr.
-    fn set_kept(&self, kept: &Scene) {
-        let mut conf = self.conf();
-        let Some(scene) = conf.scenes.iter_mut().find(|scene| *scene == kept) else { return };
-        scene.kept = true;
-        drop(conf);
+    /// Einmal bestätigt, fragt das Programm bei dieser Anordnung nicht mehr.
+    fn set_kept(&self, seen: &Scene) {
+        for scene in self.conf().scenes.iter_mut().filter(|scene| scene.is_arranged_like(seen)) {
+            scene.kept = true;
+        }
         let _ = self.save();
+    }
+
+    /// Als Test: Die Frage ist offen, und hier kommt die Antwort an.
+    #[cfg(test)]
+    pub fn pose_question(&self) -> std::sync::mpsc::Receiver<bool> {
+        let (answer, answered) = channel();
+        *lock(&self.question) = Some(Question { until: Instant::now() + ANSWER, answer });
+        answered
+    }
+
+    #[cfg(test)]
+    pub fn end_question(&self) {
+        *lock(&self.question) = None;
+    }
+
+    #[cfg(test)]
+    pub fn pose_choice(&self, choice: Choice) {
+        *lock(&self.choice) = Some(choice);
     }
 
     /// Braucht noch jemand das Fenster für eine Antwort?
@@ -274,6 +289,14 @@ impl Shared {
             self.switch(scene);
         }
         *lock(&self.choice) = None;
+    }
+
+    /// Das Fenster geht zu: Was es gerade fragt, beantwortet niemand mehr. Das heißt überall Nein.
+    pub fn decline(&self) {
+        if let Some(question) = self.question() {
+            let _ = question.answer.send(false);
+        }
+        self.choose(None);
     }
 
     /// Wechselt zu der einen Szene, die passt. Bei mehreren fragt das Fenster, welche.
@@ -549,6 +572,18 @@ mod tests {
         assert!(!shared.can_undo() && !shared.conf().scenes[0].kept);
     }
 
+    /// Zwischen dem Wechsel und dem Ja bekommt die Szene einen anderen Namen.
+    #[test]
+    fn a_new_name_does_not_lose_the_yes() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        shared.asked(&machine, &tv(), |question| {
+            shared.conf().scenes[0].name = "Sofa".into();
+            question.answer.send(true).unwrap();
+        });
+        assert!(shared.conf().scenes[0].kept);
+        let _ = std::fs::remove_file(shared.file());
+    }
+
     /// Bis zum Ja darf ein Neustart nicht wieder schwarz beginnen.
     #[test]
     fn only_a_yes_makes_it_last() {
@@ -791,6 +826,16 @@ mod tests {
         // danach holt es das nach, außer der Controller ist wieder an
         sofa.shared.listen(false, false);
         sofa.look(1);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    #[test]
+    fn a_scene_with_a_new_name_still_ends() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.shared.conf().scenes[0].name = "Sofa".into();
+        sofa.controller(false);
+        sofa.look(7);
         assert_eq!(sofa.machine.on(), ALL);
     }
 

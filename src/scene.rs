@@ -114,6 +114,11 @@ impl Scene {
         self.monitor.is_some() || !self.layout.is_empty()
     }
 
+    /// Stehen und leuchten die Monitore danach genauso? Dann gilt ein Ja zu der einen auch für die andere.
+    pub fn is_arranged_like(&self, other: &Scene) -> bool {
+        (&self.layout, &self.monitor) == (&other.layout, &other.monitor)
+    }
+
     /// Gilt sie gerade? Eine Szene, die weder Monitore noch Ton ändert, gilt nie.
     pub fn is_active(&self, now: &Now) -> bool {
         let monitors = !self.has_monitors()

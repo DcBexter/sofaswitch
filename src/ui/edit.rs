@@ -117,8 +117,9 @@ impl App {
             let scenes = &mut self.shared.conf().scenes;
             match index.and_then(|index| scenes.get_mut(index)) {
                 Some(old) => {
-                    // eine andere Anordnung muss sich erst wieder bewähren
-                    scene.kept &= (&old.layout, &old.monitor) == (&scene.layout, &scene.monitor);
+                    // Eine andere Anordnung muss sich erst wieder bewähren. Das Ja kann gekommen sein, während der Dialog
+                    // offen war.
+                    scene.kept = old.kept && scene.is_arranged_like(old);
                     *old = scene;
                 }
                 None => {
