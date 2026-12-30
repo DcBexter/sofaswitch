@@ -10,9 +10,9 @@ cargo clippy --all-targets -- -D warnings
 cargo rustdoc -- -D warnings
 ```
 
-Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene, mit `--settings` die Einstellungen, mit `--language en` auf Englisch. Alle zeigen erfundene Geräte.
+Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene, mit `--settings` die Einstellungen, mit `--language en` auf Englisch. Alle zeigen erfundene Geräte. Was sich sonst mitgeben lässt, zeigt `--help`.
 
-`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten.
+`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten. Dort laufen auch Wechsel und Rückweg auf einem ausgedachten Rechner (`src/switch/fake.rs`) und das Fenster ohne Bildschirm (`src/ui/tests.rs`).
 
 Alles, was vom System abhängt, steht in `src/win` und `src/linux`, mit denselben Namen in beiden. Unter Linux kommt es außerdem auf den Desktop an: `src/linux/mod.rs` erkennt ihn, und `limits` sagt, was dort nicht geht.
 
