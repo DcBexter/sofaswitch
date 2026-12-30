@@ -35,6 +35,7 @@ end;
 
 // Von Hand darüber installiert: Das laufende Programm hat kein Fenster, das jemand schließen könnte.
 // Beim Update aus dem Programm heraus bleibt es an, danach übernimmt die neue Version.
+// Beendet wird es als die Person, die das Setup gestartet hat.
 <event('PrepareToInstall')>
 function QuitPrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -46,5 +47,5 @@ begin
   if not FileExists(Exe) then
     Exe := ExpandConstant('{app}\Szenenwechsel.exe');
   if not IsUpdate and FileExists(Exe) then
-    Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    ExecAsOriginalUser(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
