@@ -171,7 +171,7 @@ pub fn set_hotkey_ids(scenes: &mut [Scene]) {
 
 /// Wer noch keine Kennung hat, bekommt seinen Namen. Wollen mehrere denselben, bekommt ihn die, die ihn schon hatte, sonst
 /// die erste, und die anderen eine Nummer dazu.
-pub fn hotkey_ids(scenes: &[Scene]) -> Vec<String> {
+fn hotkey_ids(scenes: &[Scene]) -> Vec<String> {
     let wanted = |scene: &Scene| if scene.hotkey_id.is_empty() { &scene.name } else { &scene.hotkey_id }.clone();
     let rank = |at: usize| (scenes[at].hotkey_id.is_empty(), at);
     let mut all: Vec<String> = Vec::new();

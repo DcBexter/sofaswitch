@@ -24,6 +24,7 @@ fn window(size: [f32; 2]) -> Window {
     std::fs::create_dir_all(&folder).unwrap();
     let shared = Shared::new(folder.join("settings.json"), Default::default(), channel().0);
     let (mut conf, now) = example();
+    crate::scene::set_hotkey_ids(&mut conf.scenes);
     conf.update.off = true;
     *shared.conf() = conf;
     shared.set_taken(Vec::new());
