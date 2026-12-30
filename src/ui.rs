@@ -227,8 +227,7 @@ impl App {
         for (text, button, run) in self.limits.fixes.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(text);
-                // nicht add_enabled_ui: Darin rückte der Knopf nicht in die nächste Zeile
-                if ui.add_enabled(self.fixing.is_none(), |ui: &mut egui::Ui| look::button(ui, button)).clicked() {
+                if waiting_button(ui, self.fixing.is_none(), button, button) {
                     self.fix(ui.ctx(), run);
                 }
             });
@@ -372,6 +371,22 @@ fn beside<R>(
         buttons(ui)
     })
     .inner
+}
+
+/// Ein Knopf, der warten muss, solange etwas läuft. Er sieht dann gesperrt aus und tut nichts, behält aber den Fokus:
+/// Einem wirklich gesperrten nähme ihn egui weg, und Tab begänne danach wieder oben. Vorgelesen wird `name`. Sagt, ob
+/// jemand klickt.
+fn waiting_button(ui: &mut egui::Ui, is_free: bool, text: &str, name: &str) -> bool {
+    let opacity = ui.opacity();
+    if !is_free {
+        ui.multiply_opacity(ui.visuals().disabled_alpha());
+    }
+    let button = look::button(ui, text).accessible_name(name);
+    ui.set_opacity(opacity);
+    if !is_free {
+        button.ctx.accesskit_node_builder(button.id, egui::accesskit::Node::set_disabled);
+    }
+    is_free && button.clicked()
 }
 
 /// So breit wird `look::button`.

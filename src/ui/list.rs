@@ -1,5 +1,5 @@
 //! Die Liste der Szenen.
-use super::{App, Draft, beside, button_width, named, on_and_off, visible_bar, warning};
+use super::{App, Draft, beside, button_width, named, on_and_off, visible_bar, waiting_button, warning};
 use crate::controller::button;
 use crate::scene::{Device, Scene};
 use crate::system::{self, keys};
@@ -13,23 +13,30 @@ impl App {
         visible_bar(ui);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             self.outcome(ui);
-            let scenes = self.shared.conf().scenes.clone();
-            if scenes.is_empty() {
-                ui.heading(t("Noch keine Szene", "No scene yet"));
-                ui.label(t(
-                    "Eine Szene merkt sich Hauptmonitor und Ton, etwa eine für den Schreibtisch und eine für den \
-                        Fernseher. Danach genügt zum Wechseln ein Klick oder ein Tastenkürzel.",
-                    "A scene remembers the main display and the sound, such as one for the desk and one for the TV. \
-                        After that, one click or a hotkey is enough to switch.",
-                ));
-                ui.add_space(step::S);
-            }
-            for (index, scene) in scenes.iter().enumerate() {
-                look::card(ui, |ui| ui.push_id(index, |ui| self.scene(ui, index, scene)));
-                ui.add_space(step::XS);
-            }
-            self.below(ui);
+            // Was darüber steht, kommt und geht. Ohne feste Kennung zählte egui die Knöpfe hier jedes Mal anders, und der
+            // Fokus wäre weg.
+            let fixed = egui::UiBuilder::new().scope_id(egui::Id::unique("scenes"));
+            ui.scope_builder(fixed, |ui| self.list(ui));
         });
+    }
+
+    fn list(&mut self, ui: &mut egui::Ui) {
+        let scenes = self.shared.conf().scenes.clone();
+        if scenes.is_empty() {
+            ui.heading(t("Noch keine Szene", "No scene yet"));
+            ui.label(t(
+                "Eine Szene merkt sich Hauptmonitor und Ton, etwa eine für den Schreibtisch und eine für den \
+                     Fernseher. Danach genügt zum Wechseln ein Klick oder ein Tastenkürzel.",
+                "A scene remembers the main display and the sound, such as one for the desk and one for the TV. \
+                     After that, one click or a hotkey is enough to switch.",
+            ));
+            ui.add_space(step::S);
+        }
+        for (index, scene) in scenes.iter().enumerate() {
+            look::card(ui, |ui| ui.push_id(index, |ui| self.scene(ui, index, scene)));
+            ui.add_space(step::XS);
+        }
+        self.below(ui);
     }
 
     /// Was gerade geschieht und was beim letzten Wechsel nicht geklappt hat.
@@ -62,8 +69,8 @@ impl App {
             if look::main_button(ui, t("Neue Szene", "New scene")).clicked() {
                 self.draft = Some(self.new_draft());
             }
-            let undo = |ui: &mut egui::Ui| look::button(ui, t("Letzten Wechsel rückgängig machen", "Undo last switch"));
-            if self.shared.can_undo() && ui.add_enabled(self.switching.is_none(), undo).clicked() {
+            let undo = t("Letzten Wechsel rückgängig machen", "Undo last switch");
+            if self.shared.can_undo() && waiting_button(ui, self.switching.is_none(), undo, undo) {
                 self.report = None;
                 self.shared.undo();
             }
@@ -108,10 +115,8 @@ impl App {
         let signs = if index > 0 { 3.0 } else { 2.0 };
         let width = button_width(ui, switch) + signs * (look::sizes(ui.ctx()).height + ui.spacing().item_spacing.x);
         beside(ui, width, title, |ui| {
-            let is_free = self.is_free();
             let name = tf!("{switch} zu „{}“", "{switch} to “{}”", scene.name);
-            let go = ui.add_enabled_ui(is_free, |ui| look::button(ui, switch).accessible_name(name)).inner;
-            if go.clicked() {
+            if waiting_button(ui, self.is_free(), switch, &name) {
                 self.report = None;
                 self.shared.switch(scene.clone());
             }

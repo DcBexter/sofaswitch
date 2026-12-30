@@ -636,6 +636,31 @@ fn a_switch_does_not_draw_without_a_pause() {
     assert!(usual >= Duration::from_millis(100) && pause(&window) >= usual, "{usual:?} {:?}", pause(&window));
 }
 
+/// Wer mit der Tastatur wechselt, steht danach noch an derselben Stelle.
+#[test]
+fn a_switch_leaves_the_focus_where_it_is() {
+    let _one = alone();
+    for (button, next) in
+        [("Wechseln zu „Wohnzimmer“", "„Wohnzimmer“ nach oben"), ("Letzten Wechsel rückgängig machen", "Einstellungen")]
+    {
+        let mut window = window(USUAL);
+        window.state().shared.pose_wait(Scene::default());
+        window.run_steps(3);
+        window.get_by_label(button).focus();
+        press(&mut window, egui::Key::Enter);
+        window.state_mut().switching = Some("Wohnzimmer".into());
+        window.run_steps(5);
+        assert_eq!(focus(&window), button);
+        window.state_mut().switching = None;
+        let problems = vec!["„Fernseher (HDMI)“ ist nicht da, der Ton blieb unverändert.".into()];
+        window.state_mut().report = Some(Report { scene: "Wohnzimmer".into(), problems });
+        window.run_steps(5);
+        assert_eq!(focus(&window), button);
+        press(&mut window, egui::Key::Tab);
+        assert_eq!(focus(&window), next);
+    }
+}
+
 /// Der Name kommt vom Wechsel selbst, bis er vorbei ist.
 #[test]
 fn a_switch_shows_as_long_as_it_takes() {
