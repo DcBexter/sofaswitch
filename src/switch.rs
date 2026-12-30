@@ -1,7 +1,7 @@
 //! Der Wechsel selbst: Hauptmonitor, Fenster, Mauszeiger, Ton, Programm, in dieser Reihenfolge.
-use crate::desktop::{self, Windows};
 use crate::scene::{Device, Now, Scene};
-use crate::{display, launch, sound};
+use crate::system::desktop::{self, Windows};
+use crate::system::{display, launch, sound};
 use std::time::{Duration, Instant};
 
 pub fn now() -> Now {
@@ -66,7 +66,6 @@ fn change_sound(wanted: &Device) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::scene::Area;
-    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 
     fn places() -> Vec<(isize, Area)> {
         Windows::remember().places()
@@ -76,8 +75,7 @@ mod tests {
     #[test]
     #[ignore = "schaltet Monitore und Ton des Rechners um"]
     fn there_and_back() {
-        // SAFETY: ohne Zeiger
-        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        crate::system::set_up();
         sound::set_up_thread();
         let (before, windows) = (now(), places());
         let scene = |monitor: Option<&Device>, sound: Option<&Device>| Scene {

@@ -3,7 +3,7 @@
 //! Vor dem Wechsel merkt sich [`Windows::remember`], welches Fenster wo steht. Danach stellt [`Windows::place`] jedes an
 //! seinen Platz: die vom alten Hauptmonitor auf den neuen, alle anderen zurück auf ihren Monitor. Auf das, was Windows
 //! dabei selbst verschiebt, ist kein Verlass.
-use crate::display::{Screen, area, main_screen, screen, screens};
+use super::display::{Screen, area, main_screen, screen, screens};
 use crate::scene::Area;
 use std::sync::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};

@@ -1,0 +1,308 @@
+//! Das Symbol im Infobereich mit seinem Menü, die Meldungen und die Tastenkürzel.
+//!
+//! Das Symbol zeigt der Desktop, dieses Programm beschreibt es nur (`StatusNotifierItem`). GNOME zeigt es nur mit einer
+//! Erweiterung, die etwa Ubuntu mitbringt.
+use super::{START_WITH, autostart, bus, is_wayland, keys, portal, single};
+use crate::shared::{Shared, lock};
+use crate::{NAME, switch};
+use eframe::egui;
+use ksni::blocking::{Handle, TrayMethods};
+use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use zbus::blocking::Proxy;
+use zbus::zvariant::Value;
+
+/// Was der Infobereich unter Linux braucht.
+pub struct Tray {
+    orders: OnceLock<Sender<Order>>,
+    paused: AtomicBool,
+    /// das offene Fenster
+    window: Mutex<Option<egui::Context>>,
+}
+
+enum Order {
+    Reload,
+    Done,
+    Tell,
+}
+
+impl Tray {
+    pub fn new() -> Self {
+        Tray { orders: OnceLock::new(), paused: AtomicBool::new(false), window: Mutex::default() }
+    }
+}
+
+/// Zeigt der Desktop gerade Symbole an?
+pub fn is_visible() -> bool {
+    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+    let ask = || -> zbus::Result<bool> {
+        let bus = bus().map_err(zbus::Error::Failure)?;
+        if !super::has_owner(WATCHER) {
+            return Ok(false);
+        }
+        Proxy::new(bus, WATCHER, "/StatusNotifierWatcher", WATCHER)?.get_property("IsStatusNotifierHostRegistered")
+    };
+    ask().unwrap_or(false)
+}
+
+impl Shared {
+    fn order(&self, order: Order) {
+        if let Some(orders) = self.tray.orders.get() {
+            let _ = orders.send(order);
+        }
+    }
+
+    /// Nach jeder Änderung an den Szenen: meldet die Tastenkürzel neu an.
+    pub fn reload(&self) {
+        self.order(Order::Reload);
+    }
+
+    /// Solange ein neues Tastenkürzel eingegeben wird, sollen die bisherigen nichts auslösen.
+    pub fn pause_hotkeys(&self, paused: bool) {
+        self.tray.paused.store(paused, Relaxed);
+        // unter X11 bekäme sie das Fenster sonst nicht zu sehen
+        if !is_wayland() {
+            self.reload();
+        }
+    }
+
+    /// Nach einem Wechsel.
+    pub fn done(&self) {
+        self.order(Order::Done);
+    }
+
+    pub fn tell(&self) {
+        self.order(Order::Tell);
+    }
+
+    /// Auch ohne Infobereich: Ein zweiter Start öffnet das Fenster wieder.
+    pub fn is_running(&self) -> bool {
+        self.tray.orders.get().is_some()
+    }
+
+    /// Das Symbol verschwindet von selbst mit dem Programm.
+    pub fn remove_icon(&self) {}
+
+    pub fn window_is(&self, window: &egui::Context) {
+        *lock(&self.tray.window) = Some(window.clone());
+    }
+
+    /// Holt das Fenster nach vorn oder öffnet es.
+    pub fn show_window(&self) {
+        if !self.is_open.load(Relaxed) {
+            return self.open_window();
+        }
+        if let Some(window) = &*lock(&self.tray.window) {
+            window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            window.send_viewport_cmd(egui::ViewportCommand::Focus);
+            window.request_repaint();
+        }
+    }
+
+    pub fn start_tray(&'static self) {
+        let (orders, wanted) = channel();
+        let _ = self.tray.orders.set(orders);
+        single::serve(self);
+        std::thread::spawn(move || self.run(wanted));
+    }
+
+    fn run(&'static self, orders: Receiver<Order>) {
+        // gleich nach der Anmeldung ist die Leiste manchmal noch nicht so weit
+        let icon = Icon::new(self).assume_sni_available(true).spawn().ok();
+        let mut hotkeys = Hotkeys::new(self);
+        hotkeys.register(self);
+        for order in orders {
+            match order {
+                Order::Reload => hotkeys.register(self),
+                Order::Done => {
+                    if let Some(report) = self.report().filter(|report| !report.problems.is_empty()) {
+                        say(&format!("Szene „{}“", report.scene), &report.problems.join("\n"));
+                    }
+                }
+                Order::Tell if is_visible() => say(
+                    &format!("{NAME} läuft weiter"),
+                    "Ein Klick auf das Symbol im Infobereich wechselt die Szene oder beendet das Programm.",
+                ),
+                Order::Tell => say(
+                    &format!("{NAME} läuft weiter"),
+                    "Wenn Sie das Programm noch einmal starten, öffnet sich das Fenster wieder.",
+                ),
+            }
+            refresh(icon.as_ref());
+        }
+    }
+}
+
+fn refresh(icon: Option<&Handle<Icon>>) {
+    if let Some(icon) = icon {
+        icon.update(Icon::look);
+    }
+}
+
+/// Eine Meldung des Desktops.
+fn say(title: &str, text: &str) {
+    const SERVICE: &str = "org.freedesktop.Notifications";
+    let send = || -> zbus::Result<u32> {
+        let bus = bus().map_err(zbus::Error::Failure)?;
+        let service = Proxy::new(bus, SERVICE, "/org/freedesktop/Notifications", SERVICE)?;
+        let hints: HashMap<&str, Value> = HashMap::from([("desktop-entry", "szenenwechsel".into())]);
+        let actions: &[&str] = &[];
+        service.call("Notify", &(NAME, 0u32, "szenenwechsel", title, text, actions, hints, -1i32))
+    };
+    let _ = send();
+}
+
+enum Hotkeys {
+    X11(Arc<keys::Grabs>),
+    Portal(Option<portal::Session>),
+    None,
+}
+
+impl Hotkeys {
+    fn new(shared: &'static Shared) -> Self {
+        if is_wayland() {
+            if !portal::is_there() {
+                return Hotkeys::None;
+            }
+            std::thread::spawn(move || {
+                let _ = portal::listen(|pressed| {
+                    if !shared.tray.paused.load(Relaxed) {
+                        let index = portal::index_of(&shared.conf().scenes, pressed);
+                        index.into_iter().for_each(|index| shared.switch_to(index));
+                    }
+                });
+            });
+            return Hotkeys::Portal(None);
+        }
+        let Some(grabs) = keys::Grabs::new().map(Arc::new) else { return Hotkeys::None };
+        let own = grabs.clone();
+        std::thread::spawn(move || own.listen(|index| shared.switch_to(index)));
+        Hotkeys::X11(grabs)
+    }
+
+    fn register(&mut self, shared: &Shared) {
+        let scenes = shared.conf().scenes.clone();
+        match self {
+            Hotkeys::X11(grabs) if shared.tray.paused.load(Relaxed) => grabs.release(),
+            Hotkeys::X11(grabs) => {
+                shared.set_taken(grabs.register(&scenes.iter().map(|scene| scene.hotkey).collect::<Vec<_>>()));
+            }
+            Hotkeys::Portal(session) => {
+                if let Some(old) = session.take() {
+                    old.close();
+                }
+                // Nein im Dialog des Desktops heißt: keines
+                let all = || (0..scenes.len()).filter(|index| scenes[*index].hotkey.is_some()).collect();
+                let (new, missing) = portal::register(&scenes).unwrap_or_else(|error| {
+                    eprintln!("Tastenkürzel: {error}");
+                    (None, all())
+                });
+                *session = new;
+                shared.set_taken(missing);
+            }
+            Hotkeys::None => {}
+        }
+    }
+}
+
+struct Icon {
+    shared: &'static Shared,
+    /// Beschriftung und ob sie gerade gilt
+    scenes: Vec<(String, bool)>,
+    autostart: bool,
+    tip: String,
+    pictures: Vec<ksni::Icon>,
+}
+
+impl Icon {
+    fn new(shared: &'static Shared) -> Self {
+        let mut icon = Icon { shared, scenes: Vec::new(), autostart: false, tip: String::new(), pictures: pictures() };
+        icon.look();
+        icon
+    }
+
+    /// Sieht nach, was gerade gilt.
+    fn look(&mut self) {
+        let (now, scenes) = (switch::now(), self.shared.conf().scenes.clone());
+        self.tip = match scenes.iter().find(|scene| scene.is_active(&now)) {
+            Some(scene) => format!("{NAME}: {}", scene.name),
+            None => NAME.into(),
+        };
+        let text = |scene: &crate::scene::Scene| {
+            let hotkey = scene.hotkey.map(|hotkey| format!("  ({})", hotkey.text(keys::name)));
+            scene.name.clone() + &hotkey.unwrap_or_default()
+        };
+        self.scenes = scenes.iter().map(|scene| (text(scene), scene.is_active(&now))).collect();
+        self.autostart = autostart::is_on();
+    }
+}
+
+/// Wie sie der Desktop haben will: Deckkraft zuerst.
+fn pictures() -> Vec<ksni::Icon> {
+    let Ok(image) = image::load_from_memory(include_bytes!("../../packaging/icon.png")) else { return Vec::new() };
+    let sized = |size: u32| {
+        let mut picture = image.resize_exact(size, size, image::imageops::FilterType::Lanczos3).to_rgba8();
+        picture.pixels_mut().for_each(|pixel| pixel.0.rotate_right(1));
+        ksni::Icon { width: size as i32, height: size as i32, data: picture.into_raw() }
+    };
+    [22, 32, 48, 64].map(sized).into()
+}
+
+impl ksni::Tray for Icon {
+    const MENU_ON_ACTIVATE: bool = true;
+
+    fn id(&self) -> String {
+        "szenenwechsel".into()
+    }
+
+    fn title(&self) -> String {
+        NAME.into()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.pictures.clone()
+    }
+
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip { title: self.tip.clone(), ..Default::default() }
+    }
+
+    fn menu_about_to_show(&mut self) {
+        self.look();
+    }
+
+    fn menu(&self) -> Vec<MenuItem<Self>> {
+        // ein einzelner Unterstrich würde zur Kurzwahltaste
+        let label = |text: &str| text.replace('_', "__");
+        let mut all: Vec<MenuItem<Self>> = Vec::new();
+        for (index, (text, active)) in self.scenes.iter().enumerate() {
+            let activate = Box::new(move |icon: &mut Self| icon.shared.switch_to(index));
+            all.push(CheckmarkItem { label: label(text), checked: *active, activate, ..Default::default() }.into());
+        }
+        if self.scenes.is_empty() {
+            all.push(StandardItem { label: "Noch keine Szene".into(), enabled: false, ..Default::default() }.into());
+        }
+        all.push(MenuItem::Separator);
+        let edit = Box::new(|icon: &mut Self| icon.shared.show_window());
+        all.push(StandardItem { label: "Szenen bearbeiten …".into(), activate: edit, ..Default::default() }.into());
+        let toggle = Box::new(|icon: &mut Self| match autostart::set(!icon.autostart) {
+            Ok(()) => icon.autostart = !icon.autostart,
+            Err(problem) => say(NAME, &problem),
+        });
+        let checked = self.autostart;
+        all.push(CheckmarkItem { label: START_WITH.into(), checked, activate: toggle, ..Default::default() }.into());
+        all.push(MenuItem::Separator);
+        let quit = Box::new(|icon: &mut Self| {
+            if icon.shared.updating.load(Relaxed) {
+                return icon.shared.show_window();
+            }
+            // Gespeichert wird bei jeder Änderung, zu tun bleibt nichts
+            std::process::exit(0)
+        });
+        all.push(StandardItem { label: "Beenden".into(), activate: quit, ..Default::default() }.into());
+        all
+    }
+}

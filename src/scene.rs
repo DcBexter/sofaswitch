@@ -1,8 +1,8 @@
-//! Was eine Szene ist und was davon in den Einstellungen steht. Kennt weder Windows noch das Fenster.
+//! Was eine Szene ist und was davon in den Einstellungen steht. Kennt weder das System noch das Fenster.
 use rust_bausteine::update;
 use serde::{Deserialize, Serialize};
 
-/// Ein Monitor oder ein Audiogerät, wie Windows es nennt.
+/// Ein Monitor oder ein Audiogerät, wie das System es nennt.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub id: String,
@@ -20,7 +20,7 @@ impl Device {
     }
 }
 
-/// Eine Taste mit dem, was dazu gedrückt ist. `key` ist der Tastencode von Windows (VK_…).
+/// Eine Taste mit dem, was dazu gedrückt ist. `key` ist der Tastencode von Windows (VK_…), auch unter Linux.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hotkey {
@@ -109,6 +109,17 @@ pub struct Now {
     pub monitor: Option<String>,
     /// Kennung der Standardausgabe
     pub sound: Option<String>,
+}
+
+/// Was auf diesem Desktop nicht geht, jeweils mit dem Grund. Unter Windows geht alles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limits {
+    /// Fenster mitnehmen
+    pub windows: Option<&'static str>,
+    /// Mauszeiger mitnehmen
+    pub pointer: Option<&'static str>,
+    /// was jemand sonst wissen sollte
+    pub notes: Vec<&'static str>,
 }
 
 /// Was das Programm behält. Eigene Felder kommen dazu, ältere Dateien lassen sich trotzdem laden.

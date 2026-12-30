@@ -1,7 +1,8 @@
 //! Das Fenster: die Liste der Szenen und der Dialog, in dem eine entsteht.
-use crate::scene::{Device, Now, Scene};
-use crate::tray::{Report, Shared};
-use crate::{NAME, PROGRAM, autostart, keys, messages, switch};
+use crate::scene::{Device, Limits, Now, Scene};
+use crate::shared::{Report, Shared};
+use crate::system::{self, autostart, keys};
+use crate::{NAME, PROGRAM, messages, switch};
 use eframe::egui;
 use rust_bausteine::look::{self, icon, step};
 use rust_bausteine::update::{Event, Updater};
@@ -25,6 +26,7 @@ pub struct App {
     logo: egui::TextureHandle,
     now: Now,
     looked: Instant,
+    limits: Limits,
     autostart: bool,
     draft: Option<Draft>,
     /// Gerade wird ein Tastenkürzel eingegeben, dies ist bisher gedrückt.
@@ -60,6 +62,7 @@ impl App {
         }
         // was vor dem Öffnen war, stand schon im Infobereich
         shared.take_report();
+        shared.window_is(ctx);
         let (shot, now) = match shot {
             Some((path, now)) => (Some(Shot { path, frames: 0, started: Instant::now() }), now),
             None => (None, switch::now()),
@@ -70,6 +73,7 @@ impl App {
             logo: ctx.load_texture("logo", logo, egui::TextureOptions::LINEAR),
             now,
             looked: Instant::now(),
+            limits: if shot.is_none() { system::limits() } else { Limits::default() },
             autostart: shot.is_none() && autostart::is_on(),
             draft: None,
             keys: None,
@@ -106,6 +110,7 @@ impl App {
         }
         if self.looked.elapsed() >= LOOK_AGAIN {
             self.now = switch::now();
+            self.limits = system::limits();
             self.autostart = autostart::is_on();
             self.looked = Instant::now();
         }
@@ -144,7 +149,7 @@ impl App {
 
     fn footer(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if ui.checkbox(&mut self.autostart, "Mit Windows starten").changed()
+            if ui.checkbox(&mut self.autostart, system::START_WITH).changed()
                 && let Err(problem) = autostart::set(self.autostart)
             {
                 self.note = Some(problem);
@@ -152,6 +157,9 @@ impl App {
             }
             ui.weak("Das Programm läuft im Infobereich weiter, wenn dieses Fenster zu ist.");
         });
+        for note in &self.limits.notes {
+            ui.weak(*note);
+        }
     }
 
     fn scenes(&mut self, ui: &mut egui::Ui) {
@@ -220,7 +228,7 @@ impl App {
                     }
                 }
                 if self.shared.is_taken(index) {
-                    warning(ui, "Dieses Tastenkürzel benutzt schon eine andere Szene oder ein anderes Programm.");
+                    warning(ui, system::NO_HOTKEY);
                 }
             });
         });
@@ -244,12 +252,15 @@ impl App {
                 }
                 button
             });
-            ui.add_enabled_ui(scene.monitor.is_some(), |ui| {
-                look::row(ui, "", |ui| {
-                    ui.checkbox(&mut scene.move_windows, "Offene Fenster auf den neuen Hauptmonitor mitnehmen")
+            let has_monitor = scene.monitor.is_some();
+            let mut along = |limit: Option<&str>, chosen: &mut bool, text: &str| {
+                ui.add_enabled_ui(has_monitor && limit.is_none(), |ui| {
+                    look::row(ui, "", |ui| ui.checkbox(chosen, text).on_disabled_hover_text(limit.unwrap_or_default()))
                 });
-                look::row(ui, "", |ui| ui.checkbox(&mut scene.move_pointer, "Mauszeiger mitnehmen"));
-            });
+            };
+            let windows = "Offene Fenster auf den neuen Hauptmonitor mitnehmen";
+            along(self.limits.windows, &mut scene.move_windows, windows);
+            along(self.limits.pointer, &mut scene.move_pointer, "Mauszeiger mitnehmen");
             look::field(ui, "Programm starten", &mut scene.program).on_hover_text(
                 "Programm, Verknüpfung oder Adresse wie steam://…\nLäuft es schon, startet es nicht noch einmal.",
             );
@@ -258,7 +269,7 @@ impl App {
                 if choose.clicked()
                     && let Some(file) = rfd::FileDialog::new()
                         .set_title("Programm auswählen")
-                        .add_filter("Programme", &["exe", "lnk", "bat", "cmd", "url"])
+                        .add_filter("Programme", system::PROGRAMS)
                         .add_filter("Alle Dateien", &["*"])
                         .pick_file()
                 {
@@ -303,13 +314,12 @@ impl App {
         self.draft = Some(draft);
     }
 
-    /// Fragt die Tasten bei Windows ab statt bei egui: Das kennt weder die Windows-Taste noch alle anderen.
     fn enter_keys(&mut self, ctx: &egui::Context) {
         let Some(before) = self.keys else { return };
         ctx.input_mut(|input| {
             input.events.retain(|event| !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_)));
         });
-        let held = if ctx.input(|input| input.focused) { keys::held() } else { Default::default() };
+        let held = if ctx.input(|input| input.focused) { keys::held(ctx) } else { Default::default() };
         let answer = look::dialog(ctx, "Tastenkürzel", 420.0, |ui| {
             ui.label("Jetzt die Tasten zusammen drücken, zum Beispiel Strg + Alt + P.");
             let shown = match held.key {

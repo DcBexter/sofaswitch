@@ -7,14 +7,15 @@ description = "Switches main display, sound and windows with one click or hotkey
 license = "MIT"
 repository = "https://github.com/DcBexter/szenenwechsel"
 
-# Alles nur für Windows: Unter Linux prüft die CI nur Format, Titel und Neuerungen
-[target.'cfg(windows)'.dependencies]
+[dependencies]
 eframe = { version = "0.38.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Aussehen, Einstellungen und Updates, für alle Programme gleich
 rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.19", features = ["look", "settings", "update", "window"] }
 serde = { version = "1", features = ["derive"] }
 rfd = "0.18"
+
+[target.'cfg(windows)'.dependencies]
 # das Makro `interface` in sound.rs verlangt es unter eigenem Namen
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
@@ -37,6 +38,18 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(not(windows))'.dependencies]
+# Infobereich
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+# die Antworten von pactl und kscreen-doctor
+serde_json = "1"
+# der Mauszeiger in KDE Plasma
+wayland-client = "0.31"
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+x11rb = { version = "0.13", features = ["randr"] }
+zbus = "5"
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }
 

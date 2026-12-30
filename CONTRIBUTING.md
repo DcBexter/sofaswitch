@@ -13,6 +13,8 @@ Für Bilder der Oberfläche: `szenenwechsel --screenshot bild.png`. Es zeigt erf
 
 `cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor und jedes Audiogerät und wieder zurück.
 
+Alles, was vom System abhängt, steht in `src/win` und `src/linux`, mit denselben Namen in beiden. Unter Linux kommt es außerdem auf den Desktop an: `src/linux/mod.rs` erkennt ihn, und `limits` sagt, was dort nicht geht.
+
 ## Gemeinsame Bausteine
 
 Vieles kommt aus [rust-bausteine](https://github.com/DcBexter/rust-bausteine) und ist in allen Programmen gleich:
@@ -25,8 +27,8 @@ Fehler darin werden dort behoben. Neue Versionen bringt Renovate als PR hierher.
 
 ## Prüfungen
 
-- **CI** (`.github/workflows/ci.yml`): Clippy und Tests auf Windows, unter Linux nur das Format und der Titel des PRs, bei jedem PR und Push auf `main`.
-- **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was Szenenwechsel eigen ist, der Rest wird dort geändert. Eigen ist der Bau der Pakete, weil es sie nur für Windows gibt.
+- **CI** (`.github/workflows/ci.yml`): Clippy und Tests auf Windows und Linux, dazu Format und Titel des PRs, bei jedem PR und Push auf `main`.
+- **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was Szenenwechsel eigen ist, der Rest wird dort geändert. Eigen ist der Rahmen um den Bau der Pakete, weil Szenenwechsel unter Windows ohne Fenster weiterläuft und die gemeinsame Probe dort auf das Programmende wartet.
 - **Renovate** sammelt Updates einmal im Monat. Sicherheitsupdates und neue Versionen der gemeinsamen Teile kommen sofort.
 
 ## Release

@@ -1,5 +1,7 @@
 //! Tasten: wie sie heißen und welche gerade gedrückt sind.
+pub use crate::key_names::ESCAPE;
 use crate::scene::Hotkey;
+use eframe::egui;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyNameTextW, HOT_KEY_MODIFIERS, MAPVK_VK_TO_VSC_EX, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
     MOD_SHIFT, MOD_WIN, MapVirtualKeyW,
@@ -10,35 +12,11 @@ const ALT: u16 = 0x12;
 const SHIFT: u16 = 0x10;
 const LEFT_WIN: u16 = 0x5B;
 const RIGHT_WIN: u16 = 0x5C;
-pub const ESCAPE: u16 = 0x1B;
 
 /// Der Name auf einer deutschen Tastatur, sonst der, den Windows kennt.
 pub fn name(key: u16) -> String {
-    let fixed = match key {
-        0x08 => "Rücktaste",
-        0x09 => "Tab",
-        0x0D => "Eingabe",
-        0x13 => "Pause",
-        ESCAPE => "Esc",
-        0x20 => "Leertaste",
-        0x21 => "Bild auf",
-        0x22 => "Bild ab",
-        0x23 => "Ende",
-        0x24 => "Pos1",
-        0x25 => "Pfeil links",
-        0x26 => "Pfeil hoch",
-        0x27 => "Pfeil rechts",
-        0x28 => "Pfeil runter",
-        0x2C => "Druck",
-        0x2D => "Einfg",
-        0x2E => "Entf",
-        0x30..=0x39 | 0x41..=0x5A => return char::from(key as u8).to_string(),
-        0x60..=0x69 => return format!("Num {}", key - 0x60),
-        0x70..=0x87 => return format!("F{}", key - 0x6F),
-        _ => "",
-    };
-    if !fixed.is_empty() {
-        return fixed.into();
+    if let Some(name) = crate::key_names::name(key) {
+        return name;
     }
     let mut text = [0u16; 32];
     // SAFETY: `text` lebt länger als der Aufruf, seine Länge geht mit
@@ -54,7 +32,9 @@ pub fn name(key: u16) -> String {
 }
 
 /// Was gerade gedrückt ist. Ohne eine Taste neben Strg, Alt, Umschalt und Win ist `key` 0.
-pub fn held() -> Hotkey {
+///
+/// Fragt Windows statt egui: Das kennt weder die Windows-Taste noch alle anderen.
+pub fn held(_: &egui::Context) -> Hotkey {
     // SAFETY: ohne Zeiger; das oberste Bit sagt, ob die Taste unten ist
     let down = |key: u16| unsafe { GetAsyncKeyState(key.into()) } < 0;
     // davor liegen die Maustasten

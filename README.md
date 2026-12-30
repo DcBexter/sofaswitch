@@ -10,7 +10,7 @@
 </p>
 
 <p align="center"><b>Schaltet Hauptmonitor, Ton und Fenster mit einem Klick oder Tastenkürzel um</b><br>
-Für Windows, kostenlos und ohne Anmeldung</p>
+Für Windows und Linux, kostenlos und ohne Anmeldung</p>
 
 Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher sitzen: Eine Szene merkt sich Hauptmonitor und Tonausgabe. Ein Klick oder ein Tastenkürzel stellt beides um, und die offenen Fenster und der Mauszeiger kommen mit.
 
@@ -18,6 +18,9 @@ Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher 
 
 - **Windows 10/11:** [Szenenwechsel-Setup.exe](../../releases/latest/download/Szenenwechsel-Setup.exe) herunterladen, starten und auf **Installieren** klicken. Beim ersten Mal fragt das Setup, ob nur für Sie oder für alle Benutzer dieses Computers. Danach liegt das Programm auf dem Desktop und im Startmenü. Warnt Windows vorher: „Weitere Informationen“ → „Trotzdem ausführen“.
 - **Windows ohne Installation:** [Szenenwechsel.exe](../../releases/latest/download/Szenenwechsel.exe) herunterladen und starten.
+- **Ubuntu ab 22.04, Debian ab 12, Linux Mint:** [Szenenwechsel-Linux-amd64.deb](../../releases/latest/download/Szenenwechsel-Linux-amd64.deb) herunterladen und mit `sudo apt install ./Szenenwechsel-Linux-amd64.deb` installieren.
+- **Fedora, openSUSE:** [Szenenwechsel-Linux-x86_64.rpm](../../releases/latest/download/Szenenwechsel-Linux-x86_64.rpm) herunterladen und mit `sudo dnf install ./Szenenwechsel-Linux-x86_64.rpm` installieren, in openSUSE mit `sudo zypper install --allow-unsigned-rpm ./Szenenwechsel-Linux-x86_64.rpm`.
+- **Anderes Linux:** [Szenenwechsel-Linux-x86_64.tar.gz](../../releases/latest/download/Szenenwechsel-Linux-x86_64.tar.gz) entpacken und `bin/szenenwechsel` starten.
 
 ## So geht’s
 
@@ -26,15 +29,31 @@ Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher 
 3. Eine zweite Szene für den anderen Platz anlegen, etwa „Fernseher“.
 4. Wechseln: mit dem Tastenkürzel oder mit einem Klick auf das Symbol im Infobereich neben der Uhr. Windows versteckt neue Symbole hinter dem kleinen Pfeil, von dort lässt es sich in die Taskleiste ziehen.
 
+## Was unter Linux geht
+
+Hauptmonitor, Ton und das Starten eines Programms gehen auf allen fünf Desktops. Beim Rest kommt es darauf an, was der Desktop erlaubt:
+
+| Desktop | Fenster ziehen mit | Mauszeiger zieht mit | Tastenkürzel | Symbol im Infobereich |
+| --- | --- | --- | --- | --- |
+| KDE Plasma | ja | ja, mit installiertem Paket | ja, KDE fragt einmal nach | ja |
+| GNOME | nein | nein | ja ab GNOME 48, GNOME fragt einmal nach | in Ubuntu ja, sonst mit der Erweiterung [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) |
+| Cinnamon | ja | ja | ja | ja |
+| Xfce | ja | ja | ja | ja |
+| MATE | ja | ja | ja | nach `gsettings set org.mate.panel enable-sni-support true` und neuer Anmeldung |
+
+- KDE und GNOME sind hier mit Wayland gemeint, Cinnamon, Xfce und MATE mit X11. Das ist überall die Voreinstellung.
+- Was auf Ihrem Desktop nicht geht, sagt auch das Programm selbst.
+- Ohne Tastenkürzel hilft der Befehl `szenenwechsel --scene "Fernseher"`. Er lässt sich in den Einstellungen des Desktops auf eine Taste legen.
+
 ## Gut zu wissen
 
 - **Anordnung:** Alle Monitore bleiben an und behalten Anordnung, Auflösung und Bildrate. Es wechselt nur, welcher der Hauptmonitor ist.
-- **Fenster:** Mit umziehen die Fenster vom bisherigen Hauptmonitor, alle anderen bleiben, wo sie sind. Fenster von Programmen mit Administratorrechten und auf anderen virtuellen Desktops verschiebt Windows nicht mit.
-- **Fernseher aus?** Meldet Windows den Monitor einer Szene gerade nicht, ändert sich nichts, und das Programm sagt Bescheid.
+- **Fenster:** Mit umziehen die Fenster vom bisherigen Hauptmonitor, alle anderen bleiben, wo sie sind. Unter Windows bleiben auch die von Programmen mit Administratorrechten und auf anderen virtuellen Desktops stehen.
+- **Fernseher aus?** Ist der Monitor einer Szene gerade nicht zu finden, ändert sich nichts, und das Programm sagt Bescheid.
 - **Im Hintergrund:** Schließt man das Fenster, läuft das Programm im Infobereich weiter. Beenden lässt es sich dort im Menü.
 - **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. Unter **Hilfe → Über Szenenwechsel** lassen sich auch frühere wählen.
 - **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Hilfe → Über Szenenwechsel** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
-- **Entfernen:** Über **Einstellungen → Apps**. Die Einstellungen bleiben in `%APPDATA%\Szenenwechsel`. Ohne Installation: im Programm **Mit Windows starten** abschalten und die Datei löschen.
+- **Entfernen:** in Windows über **Einstellungen → Apps**, in Ubuntu, Debian und Mint mit `sudo apt remove szenenwechsel`, in Fedora mit `sudo dnf remove szenenwechsel`, in openSUSE mit `sudo zypper remove szenenwechsel`. Ohne Installation: im Programm **Mit Windows starten** oder **Beim Anmelden starten** abschalten und die Datei löschen. Die Einstellungen bleiben in `%APPDATA%\Szenenwechsel`, unter Linux in `~/.config/szenenwechsel`.
 
 ## Einblicke
 
