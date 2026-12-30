@@ -32,8 +32,7 @@ pub struct Watch {
     number: u64,
     /// Seine Antwort steht noch aus.
     is_looking: bool,
-    /// wann die letzte Antwort kam
-    looked: Instant,
+    ordered: Instant,
 }
 
 impl Watch {
@@ -55,14 +54,14 @@ impl Watch {
                 }
             }
         });
-        let mut watch = Watch { orders, seen, every, number: 0, is_looking: false, looked: Instant::now() };
+        let mut watch = Watch { orders, seen, every, number: 0, is_looking: false, ordered: Instant::now() };
         watch.look_now();
         watch
     }
 
     fn order(&mut self, is_awaited: bool) {
         self.number += 1;
-        self.is_looking = true;
+        (self.is_looking, self.ordered) = (true, Instant::now());
         let _ = self.orders.send(Order { number: self.number, is_awaited });
     }
 
@@ -74,10 +73,8 @@ impl Watch {
     /// Bei jedem Bild: das Neueste, falls es seit dem letzten Mal etwas gab. Bestellt auch die nächste Abfrage.
     pub fn take(&mut self) -> Option<Seen> {
         let new = self.seen.try_iter().filter(|(number, _)| *number == self.number).last().map(|(_, seen)| seen);
-        if new.is_some() {
-            (self.is_looking, self.looked) = (false, Instant::now());
-        }
-        let since = self.looked.elapsed();
+        self.is_looking &= new.is_none();
+        let since = self.ordered.elapsed();
         if !self.is_looking && since >= self.every {
             // war das Fenster länger nicht zu sehen, steht darin noch der alte Stand
             self.order(since >= 2 * self.every);
@@ -88,7 +85,7 @@ impl Watch {
     /// Für das erste Bild. Dauert es länger, kommt das Fenster schon ohne.
     pub fn first(&mut self) -> Option<Seen> {
         let (_, seen) = self.seen.recv_timeout(Duration::from_millis(300)).ok()?;
-        (self.is_looking, self.looked) = (false, Instant::now());
+        self.is_looking = false;
         Some(seen)
     }
 }
