@@ -623,6 +623,19 @@ fn while_switching_nothing_else_can_be_started() {
     assert!(!is_locked(&window) && !says(&window, "Wechselt zu"));
 }
 
+/// Ein Wechsel dauert manchmal eine Minute. Solange zeichnet das Fenster nicht öfter als sonst.
+#[test]
+fn a_switch_does_not_draw_without_a_pause() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let pause = |window: &Window| window.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    window.run_steps(30);
+    let usual = pause(&window);
+    window.state_mut().switching = Some("Wohnzimmer".into());
+    window.run_steps(30);
+    assert!(usual >= Duration::from_millis(100) && pause(&window) >= usual, "{usual:?} {:?}", pause(&window));
+}
+
 /// Der Name kommt vom Wechsel selbst, bis er vorbei ist.
 #[test]
 fn a_switch_shows_as_long_as_it_takes() {

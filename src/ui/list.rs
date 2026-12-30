@@ -35,10 +35,9 @@ impl App {
     /// Was gerade geschieht und was beim letzten Wechsel nicht geklappt hat.
     fn outcome(&mut self, ui: &mut egui::Ui) {
         if let Some(scene) = &self.switching {
-            ui.horizontal_wrapped(|ui| {
-                ui.add(egui::Spinner::new().size(look::sizes(ui.ctx()).text));
-                ui.label(tf!("Wechselt zu „{scene}“ …", "Switching to “{scene}” …"));
-            });
+            // steht still: Ein `egui::Spinner` ließe das Fenster ohne Pause zeichnen, bis der Wechsel fertig ist
+            let text = tf!("Wechselt zu „{scene}“ …", "Switching to “{scene}” …");
+            named(ui.label(format!("{} {text}", icon::HOURGLASS_MEDIUM)), &text);
         }
         if !self.is_known {
             ui.weak(t("Monitore und Ton werden noch abgefragt …", "Still looking for displays and sound …"));
