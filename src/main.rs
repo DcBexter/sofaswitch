@@ -294,6 +294,8 @@ fn stay(file: PathBuf, is_hidden: bool) {
     shared.start();
     // ohne Infobereich wäre das Programm nach dem Schließen nicht mehr zu erreichen
     while wanted.recv().is_ok() {
+        // wer mehrmals klickt, meint ein Fenster
+        wanted.try_iter().for_each(drop);
         show(shared, note.take(), None);
         if REPLACED.load(Relaxed) || !shared.is_running() {
             break;
@@ -318,7 +320,12 @@ fn show(shared: &'static Shared, note: Option<String>, picture: Option<ui::Pictu
         options,
         Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, shared, &icon, note, picture)))),
     );
-    shared.is_open.store(false, Relaxed);
+    // eines, das sich nicht öffnen lässt, soll es nicht immer wieder versuchen
+    if run.is_ok() {
+        shared.window_closed()
+    } else {
+        shared.is_open.store(false, Relaxed)
+    }
     shared.updating.store(false, Relaxed);
     shared.listen(false, false);
     // falls das Fenster mitten in der Eingabe eines Tastenkürzels zuging

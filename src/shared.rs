@@ -307,10 +307,18 @@ impl Shared {
 
     /// Das Fenster geht zu: Was es gerade fragt, beantwortet niemand mehr. Das heißt überall Nein.
     pub fn decline(&self) {
-        if let Some(question) = self.question() {
+        if let Some(question) = lock(&self.question).take() {
             let _ = question.answer.send(false);
         }
         self.choose(None);
+    }
+
+    /// Das Fenster ist zu. Eine Frage, die erst währenddessen kam, hat niemand gesehen: Für sie geht es noch einmal auf.
+    pub fn window_closed(&self) {
+        self.is_open.store(false, Relaxed);
+        if self.question().is_some() || self.choice().is_some() {
+            self.open_window();
+        }
     }
 
     /// Wechselt zu der einen Szene, die passt. Bei mehreren fragt das Fenster, welche.
@@ -602,6 +610,22 @@ mod tests {
         assert_eq!(machine.on(), ALL);
         assert_eq!(machine.set(|state| state.now.sound.clone()), Some("Speakers".into()));
         assert!(!shared.can_undo() && !shared.conf().scenes[0].kept);
+    }
+
+    /// Die Frage kommt genau dann, wenn das Fenster zugeht.
+    #[test]
+    fn a_question_nobody_saw_opens_the_window_again() {
+        let (open, wanted) = channel();
+        let shared = Shared::build(PathBuf::new(), Conf::default(), open);
+        shared.is_open.store(true, Relaxed);
+        shared.decline();
+        let answered = shared.pose_question();
+        shared.window_closed();
+        assert!(wanted.try_recv().is_ok() && answered.try_recv().is_err());
+        // eine beantwortete holt es nicht zurück
+        shared.decline();
+        shared.window_closed();
+        assert!(wanted.try_recv().is_err() && answered.try_recv() == Ok(false));
     }
 
     /// Zwischen dem Wechsel und dem Ja bekommt die Szene einen anderen Namen.
