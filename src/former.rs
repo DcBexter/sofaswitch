@@ -1,5 +1,6 @@
 //! Bis Version 0.2.0 hieß das Programm Szenenwechsel. Wer es schon hatte, soll vom neuen Namen nichts merken müssen.
 use rust_bausteine::settings;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 const EXE: &str = "Szenenwechsel.exe";
@@ -27,7 +28,18 @@ fn copy(from: &Path, to: &Path) {
         && !to.exists()
         && let Some(folder) = to.parent()
     {
-        let _ = std::fs::create_dir_all(folder).and_then(|()| std::fs::copy(from, to));
+        // erst ganz daneben: Bricht es ab, gälte eine halbe Datei sonst für immer
+        let part = to.with_extension("part");
+        let copy = || -> std::io::Result<()> {
+            std::fs::create_dir_all(folder)?;
+            let mut file = File::create(&part)?;
+            std::io::copy(&mut File::open(from)?, &mut file)?;
+            file.sync_all()?;
+            std::fs::rename(&part, to)
+        };
+        if copy().is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
     }
 }
 
@@ -54,6 +66,22 @@ mod tests {
         std::fs::write(&from, "älter").unwrap();
         copy(&from, &to);
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "alt", "nur beim ersten Mal");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Eine Datei, deren Lesen mittendrin scheitert: Die halbe Kopie gälte sonst für immer als die Einstellungen.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn half_a_copy_does_not_count() {
+        let folder = std::env::temp_dir().join(format!("sofaswitch-half-{}", std::process::id()));
+        let to = folder.join("settings.json");
+        copy(Path::new("/proc/self/mem"), &to);
+        assert!(!to.exists());
+        // beim nächsten Start klappt es
+        std::fs::write(folder.join("alt.json"), "alt").unwrap();
+        copy(&folder.join("alt.json"), &to);
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "alt");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "nichts bleibt liegen");
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
