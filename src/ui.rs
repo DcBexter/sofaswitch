@@ -21,6 +21,7 @@ use rust_bausteine::update::{Event, Updater};
 use shot::Shot;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 use watch::{Seen, Watch};
 
@@ -36,6 +37,8 @@ pub struct App {
     /// Name der Szene, zu der es gerade geht
     switching: Option<String>,
     limits: Limits,
+    /// Ein Knopf aus der Fußzeile arbeitet noch.
+    fixing: Option<Receiver<Result<(), String>>>,
     autostart: bool,
     draft: Option<Draft>,
     /// Dabei gingen Eingaben verloren, deshalb kommt erst eine Frage.
@@ -104,6 +107,7 @@ impl App {
             is_known: false,
             switching: None,
             limits: Limits::default(),
+            fixing: None,
             autostart: false,
             draft: None,
             leaving: None,
@@ -221,12 +225,35 @@ impl App {
         for (text, button, run) in self.limits.fixes.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(text);
-                if look::button(ui, button).clicked() {
-                    self.note = run().err();
-                    self.look_now();
+                let is_free = self.fixing.is_none();
+                if ui.add_enabled_ui(is_free, |ui| look::button(ui, button)).inner.clicked() {
+                    self.fix(ui.ctx(), run);
                 }
             });
         }
+    }
+
+    /// In einem eigenen Thread, denn unter Linux antwortet dabei ein anderes Programm.
+    fn fix(&mut self, ctx: &egui::Context, run: fn() -> Result<(), String>) {
+        let ((done, fixing), ctx) = (channel(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = done.send(run());
+            ctx.request_repaint();
+        });
+        self.fixing = Some(fixing);
+    }
+
+    fn finish_fixing(&mut self) {
+        let Some(fixing) = &self.fixing else { return };
+        let done = fixing.try_recv();
+        if done == Err(TryRecvError::Empty) {
+            return;
+        }
+        self.fixing = None;
+        if let Ok(Err(error)) = done {
+            self.note = Some(error);
+        }
+        self.look_now();
     }
 
     fn show_note(&mut self, ctx: &egui::Context) {
@@ -268,6 +295,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.screenshot(&ctx);
         self.look_again(&ctx);
+        self.finish_fixing();
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         egui::Panel::bottom("footer").show(ui, |ui| self.footer(ui));
         egui::CentralPanel::default().show(ui, |ui| self.scenes(ui));

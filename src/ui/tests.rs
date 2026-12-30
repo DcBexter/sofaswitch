@@ -6,7 +6,9 @@ use crate::{controller::button, example};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use place::{SMALLEST as SMALL, USUAL};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, mpsc::channel};
+use std::time::Instant;
 
 /// auf einem Bildschirm mit 1280 x 720 Punkten
 const HD: [f32; 2] = [760.0, 620.0];
@@ -617,6 +619,35 @@ fn a_switch_shows_as_long_as_it_takes() {
     shared.pose_switch(None);
     window.run_steps(3);
     assert!(!says(&window, "Wechselt zu"));
+}
+
+/// Unter Linux antwortet dabei ein anderes Programm, manchmal erst nach Sekunden.
+#[test]
+fn a_button_in_the_footer_does_not_stop_the_window() {
+    static IS_ANSWERED: AtomicBool = AtomicBool::new(false);
+    let _one = alone();
+    let mut window = window(USUAL);
+    let slow = || {
+        let started = Instant::now();
+        while !IS_ANSWERED.load(Relaxed) && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err("Ging nicht".to_owned())
+    };
+    window.state_mut().limits.fixes = vec![("Das Symbol fehlt.", "Einschalten", slow)];
+    window.run_steps(3);
+    let started = Instant::now();
+    click(&mut window, "Einschalten");
+    assert!(started.elapsed() < Duration::from_secs(4) && !says(&window, "Ging nicht"));
+    assert!(window.get_by_label("Einschalten").accesskit_node().is_disabled(), "zweimal braucht es niemand");
+    IS_ANSWERED.store(true, Relaxed);
+    while !says(&window, "Ging nicht") {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+        window.run_steps(1);
+    }
+    click(&mut window, "OK");
+    assert!(!window.get_by_label("Einschalten").accesskit_node().is_disabled());
 }
 
 #[test]
