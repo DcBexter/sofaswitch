@@ -180,6 +180,15 @@ fn output_within(longest: Duration, program: &str, args: &[&str]) -> Result<Stri
     Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
+/// Der Hinweis und die Aufschrift des Knopfs, jeweils auf Deutsch und Englisch
+pub const EXTENSION_IS_OFF: [(&str, &str); 2] = [
+    (
+        "Fenster und Mauszeiger ziehen in GNOME nur mit einer Erweiterung mit. Sie ist schon installiert.",
+        "On GNOME, windows and the mouse pointer only move along with an extension. It is already installed.",
+    ),
+    ("Erweiterung einschalten", "Turn on extension"),
+];
+
 fn gnome_limits(limits: &mut Limits) {
     let extension = gnome::extension();
     match extension {
@@ -190,14 +199,10 @@ fn gnome_limits(limits: &mut Limits) {
                 "After the next login, windows and the mouse pointer move along too.",
             ));
         }
-        Extension::Off => limits.fixes.push((
-            t(
-                "Fenster und Mauszeiger ziehen in GNOME nur mit einer Erweiterung mit. Sie ist schon installiert.",
-                "On GNOME, windows and the mouse pointer only move along with an extension. It is already installed.",
-            ),
-            t("Erweiterung einschalten", "Turn on extension"),
-            gnome::turn_on,
-        )),
+        Extension::Off => {
+            let [hint, button] = EXTENSION_IS_OFF.map(|(german, english)| t(german, english));
+            limits.fixes.push((hint, button, gnome::turn_on));
+        }
         Extension::Missing => {}
     }
     (limits.windows, limits.pointer) = if extension == Extension::Missing {

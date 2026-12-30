@@ -227,8 +227,8 @@ impl App {
         for (text, button, run) in self.limits.fixes.clone() {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(text);
-                let is_free = self.fixing.is_none();
-                if ui.add_enabled_ui(is_free, |ui| look::button(ui, button)).inner.clicked() {
+                // nicht add_enabled_ui: Darin rückte der Knopf nicht in die nächste Zeile
+                if ui.add_enabled(self.fixing.is_none(), |ui: &mut egui::Ui| look::button(ui, button)).clicked() {
                     self.fix(ui.ctx(), run);
                 }
             });

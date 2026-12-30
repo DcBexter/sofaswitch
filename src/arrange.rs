@@ -57,7 +57,7 @@ pub fn show(ui: &mut egui::Ui, scene: &mut Scene, now: &[Monitor]) {
 /// Soll die Szene überhaupt Monitore ein- und ausschalten?
 fn choose(ui: &mut egui::Ui, scene: &mut Scene, now: &[Monitor]) -> egui::Response {
     let mut chosen = !scene.layout.is_empty();
-    let check = ui.add_enabled_ui(chosen || !now.is_empty(), |ui| {
+    let check = ui.add_enabled(chosen || !now.is_empty(), |ui: &mut egui::Ui| {
         let check = ui.checkbox(&mut chosen, t("Ein- und ausschalten und anordnen", "Turn on and off and arrange"));
         if check.changed() {
             scene.layout = if chosen { now.to_vec() } else { Vec::new() };
@@ -79,15 +79,13 @@ fn choose(ui: &mut egui::Ui, scene: &mut Scene, now: &[Monitor]) -> egui::Respon
         scene.layout = now.to_vec();
         scene.monitor = now.iter().find(|monitor| monitor.main).map(|monitor| monitor.device.clone());
     }
-    check.inner
+    check
 }
 
 fn one(ui: &mut egui::Ui, monitor: &mut Monitor) {
     let is_main = monitor.main;
-    ui.add_enabled_ui(!is_main, |ui| {
-        ui.checkbox(&mut monitor.on, &monitor.device.name)
-            .on_disabled_hover_text(t("Der Hauptmonitor ist immer an.", "The main display is always on."));
-    });
+    ui.add_enabled(!is_main, egui::Checkbox::new(&mut monitor.on, &monitor.device.name))
+        .on_disabled_hover_text(t("Der Hauptmonitor ist immer an.", "The main display is always on."));
     ui.weak(match (is_main, monitor.on) {
         (true, _) => tf!("Hauptmonitor, {}", "Main display, {}", mode(monitor)),
         (_, true) => mode(monitor),

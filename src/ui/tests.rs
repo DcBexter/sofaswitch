@@ -112,6 +112,21 @@ fn a_long_name_leaves_the_buttons_in_the_window() {
 }
 
 #[test]
+fn a_long_display_name_stays_in_the_window() {
+    let _one = alone();
+    for size in [SMALL, [640.0, 440.0], USUAL] {
+        let mut window = window(size);
+        edit(&mut window, 1);
+        let scene = &mut window.state_mut().draft.as_mut().unwrap().scene;
+        for monitor in &mut scene.layout {
+            monitor.device.name = "Fernseher im Wohnzimmer über dem Kamin, zweiter Eingang".repeat(2);
+        }
+        window.run_steps(6);
+        assert_inside(&window, size, "langer Monitorname");
+    }
+}
+
+#[test]
 fn every_dialog_fits_into_the_smallest_window() {
     let _one = alone();
     for (index, what) in [(1, "Szene bearbeiten"), (2, "Szene bearbeiten"), (9, "Einstellungen"), (8, "löschen")] {
@@ -668,6 +683,23 @@ fn a_button_in_the_footer_does_not_stop_the_window() {
     }
     click(&mut window, "OK");
     assert!(!window.get_by_label("Einschalten").accesskit_node().is_disabled());
+}
+
+/// Der längste Hinweis mit Knopf. In dieser Breite passt der Text noch in eine Zeile, der Knopf aber nicht mehr dahinter.
+#[cfg(not(windows))]
+#[test]
+fn the_button_of_a_long_hint_stays_in_the_window() {
+    let _one = alone();
+    let [hint, button] = crate::system::EXTENSION_IS_OFF;
+    for (hint, button) in [(hint.0, button.0), (hint.1, button.1)] {
+        for width in [SMALL[0], 640.0, 760.0] {
+            let size = [width, SMALL[1]];
+            let mut window = window(size);
+            window.state_mut().limits.fixes = vec![(hint, button, || Ok(()))];
+            window.run_steps(5);
+            assert_inside(&window, size, button);
+        }
+    }
 }
 
 /// Ob Q mit AltGr etwas schreibt, hängt von der Tastatur ab. Auf einer deutschen ist es das „@“.
