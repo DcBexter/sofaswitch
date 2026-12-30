@@ -4,7 +4,7 @@ use crate::controller::{Hold, Leave, Wanted, Watch, scenes_for};
 use crate::scene::{Conf, Device, Hotkey, Scene};
 use crate::switch::{self, Computer, Machine};
 use crate::system::{controllers, tray::Tray};
-use crate::text::t;
+use crate::text::{t, tf};
 use rust_bausteine::settings;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -325,7 +325,11 @@ impl Shared {
 
     fn change(&self, machine: &impl Machine, scene: &Scene) -> Vec<String> {
         if self.closing.load(Relaxed) {
-            return Vec::new();
+            return vec![tf!(
+                "{} wird gerade beendet, es wurde nichts geändert.",
+                "{} is just quitting, nothing was changed.",
+                crate::NAME
+            )];
         }
         let now = match switch::look(machine, scene.has_monitors(), false) {
             Ok(now) => now,
@@ -394,6 +398,10 @@ impl Shared {
         let Some(scene) = over.as_ref().filter(|_| !self.paused.load(Relaxed)) else { return };
         // lässt es sich gerade nicht lesen, dann beim nächsten Blick
         let Ok(now) = switch::look(machine, scene.has_monitors(), scene.sound.is_some()) else { return };
+        // Steht noch ein Wechsel an, hat gerade jemand selbst gewählt. Klappt der nicht, zählt es beim nächsten Blick.
+        if self.switching().is_some() || *lock(&self.running) != running {
+            return;
+        }
         // wer inzwischen selbst etwas umgestellt hat, will nicht zurück
         if scene.is_active(&now) {
             self.undo();
@@ -847,5 +855,41 @@ mod tests {
         sofa.controller(false);
         sofa.look(9);
         assert_eq!(sofa.machine.on(), ["LG", "TV"]);
+    }
+
+    /// Die Frist des Controllers läuft ab, während ein selbst gewählter Wechsel noch ansteht.
+    #[test]
+    fn the_controller_does_not_undo_what_someone_just_chose() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.controller(false);
+        sofa.look(5);
+        sofa.shared.switch(Scene { kept: true, ..only("Dell") });
+        sofa.look(3);
+        assert_eq!(sofa.machine.on(), ["Dell"]);
+    }
+
+    /// Klappt der eigene Wechsel nicht, geht es danach trotzdem zurück.
+    #[test]
+    fn a_failed_choice_only_delays_the_end() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.controller(false);
+        sofa.look(5);
+        sofa.shared.switch(only("Gone"));
+        sofa.look(1);
+        assert_eq!(sofa.machine.on(), ["TV"]);
+        sofa.look(1);
+        assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    /// `--scene`, während das Programm gerade endet
+    #[test]
+    fn a_switch_while_closing_is_no_success() {
+        let (machine, shared) = (Fake::new(), shared(&[kept()]));
+        shared.wind_up();
+        let problems = shared.now_to(&machine, &kept());
+        assert!(problems[0].contains("nichts geändert"), "{problems:?}");
+        assert_eq!(machine.on(), ALL);
     }
 }
