@@ -2,6 +2,7 @@
 use crate::scene::big_picture;
 use crate::text::tf;
 use std::path::Path;
+use std::thread::sleep;
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_CANCELLED};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -69,12 +70,17 @@ fn is_running(program: &Path) -> bool {
 }
 
 fn is_process_of(id: u32, program: &Path) -> bool {
-    match path_of(id) {
-        Ok(path) => path.eq_ignore_ascii_case(&program.to_string_lossy()),
-        // Name gleich, Ordner nicht zu lesen: eher dasselbe Programm als ein anderes. Jeder andere Fehler heißt, dass der
-        // Prozess gerade geendet hat. Er steht dann noch in der Liste.
-        Err(error) => error.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    // Ein Prozess, der gerade endet, steht noch in der Liste. Windows verweigert dann für etwa eine Millisekunde den Zugriff
+    // und meldet danach einen anderen Fehler.
+    for _ in 0..10 {
+        match path_of(id) {
+            Ok(path) => return path.eq_ignore_ascii_case(&program.to_string_lossy()),
+            Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => sleep(Duration::from_millis(20)),
+            Err(_) => return false,
+        }
     }
+    // Name gleich, Ordner auf Dauer nicht zu lesen: eher dasselbe Programm als ein anderes
+    true
 }
 
 fn is_named_running(name: &str) -> bool {
