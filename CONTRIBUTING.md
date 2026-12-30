@@ -9,7 +9,7 @@ cargo fmt
 cargo clippy --all-targets -- -D warnings
 ```
 
-Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene. Beide zeigen erfundene Geräte.
+Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene, mit `--settings` die Einstellungen, mit `--language en` auf Englisch. Alle zeigen erfundene Geräte.
 
 `cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten.
 

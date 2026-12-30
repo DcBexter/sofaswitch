@@ -4,72 +4,74 @@
 <p align="center">
 <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/DcBexter/sofaswitch?label=Version" alt="Version"></a>
 <a href="../../actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/sofaswitch/ci.yml?branch=main&amp;label=Build" alt="Build"></a>
-<a href="../../actions/workflows/github-code-scanning/codeql"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/sofaswitch/github-code-scanning%2Fcodeql?label=Sicherheit" alt="Sicherheit"></a>
+<a href="../../actions/workflows/github-code-scanning/codeql"><img src="https://img.shields.io/github/actions/workflow/status/DcBexter/sofaswitch/github-code-scanning%2Fcodeql?label=Security" alt="Security"></a>
 <a href="../../releases"><img src="https://img.shields.io/github/downloads/DcBexter/sofaswitch/total?label=Downloads" alt="Downloads"></a>
-<a href="https://ko-fi.com/DcBexter"><img src="https://img.shields.io/badge/Ko--fi-unterst%C3%BCtzen-FF5E5B?logo=kofi&amp;logoColor=white" alt="Ko-fi"></a>
+<a href="https://ko-fi.com/DcBexter"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&amp;logoColor=white" alt="Ko-fi"></a>
 </p>
 
-<p align="center"><b>Schaltet Monitore, Ton und Fenster mit einem Klick, Tastenkürzel oder Controller um</b><br>
-Für Windows und Linux, kostenlos und ohne Anmeldung</p>
+<p align="center"><b>Switch displays, sound and windows with one click, hotkey or controller</b><br>
+For Windows and Linux, free and without sign-in</p>
 
-Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher sitzen: Eine Szene merkt sich, welche Monitore an sind, welcher der Hauptmonitor ist und wo der Ton herauskommt. Ein Klick oder ein Tastenkürzel stellt alles um, und die offenen Fenster und der Mauszeiger kommen mit. Ist der Fernseher in einer Szene aus, bleibt dort auch kein Fenster unsichtbar liegen.
+For everyone who uses the same computer at the desk and in front of the TV: A scene remembers which displays are on, which one is the main display and where the sound comes out. One click or hotkey switches everything, and open windows and the mouse pointer come along. If a scene turns the TV off, no window stays behind on it unseen.
 
-## Herunterladen
+## Download
 
-- **Windows 10/11:** [SofaSwitch-Setup.exe](../../releases/latest/download/SofaSwitch-Setup.exe) herunterladen, starten und auf **Installieren** klicken. Beim ersten Mal fragt das Setup, ob nur für Sie oder für alle Benutzer dieses Computers. Danach liegt das Programm auf dem Desktop und im Startmenü. Warnt Windows vorher: „Weitere Informationen“ → „Trotzdem ausführen“.
-- **Windows ohne Installation:** [SofaSwitch.exe](../../releases/latest/download/SofaSwitch.exe) herunterladen und starten.
-- **Ubuntu ab 22.04, Debian ab 12, Linux Mint:** [SofaSwitch-Linux-amd64.deb](../../releases/latest/download/SofaSwitch-Linux-amd64.deb) herunterladen und mit `sudo apt install ./SofaSwitch-Linux-amd64.deb` installieren.
-- **Fedora, openSUSE:** [SofaSwitch-Linux-x86_64.rpm](../../releases/latest/download/SofaSwitch-Linux-x86_64.rpm) herunterladen und mit `sudo dnf install ./SofaSwitch-Linux-x86_64.rpm` installieren, in openSUSE mit `sudo zypper install --allow-unsigned-rpm ./SofaSwitch-Linux-x86_64.rpm`.
-- **Anderes Linux:** [SofaSwitch-Linux-x86_64.tar.gz](../../releases/latest/download/SofaSwitch-Linux-x86_64.tar.gz) entpacken und `bin/sofaswitch` starten.
+- **Windows 10/11:** Download [SofaSwitch-Setup.exe](../../releases/latest/download/SofaSwitch-Setup.exe), start it and click **Install**. The first time, the setup asks whether to install only for you or for all users of this computer. Afterwards the program is on the desktop and in the Start menu. If Windows warns first: "More info" → "Run anyway".
+- **Windows without installation:** Download [SofaSwitch.exe](../../releases/latest/download/SofaSwitch.exe) and start it.
+- **Ubuntu 22.04 and newer, Debian 12 and newer, Linux Mint:** Download [SofaSwitch-Linux-amd64.deb](../../releases/latest/download/SofaSwitch-Linux-amd64.deb) and install it with `sudo apt install ./SofaSwitch-Linux-amd64.deb`.
+- **Fedora, openSUSE:** Download [SofaSwitch-Linux-x86_64.rpm](../../releases/latest/download/SofaSwitch-Linux-x86_64.rpm) and install it with `sudo dnf install ./SofaSwitch-Linux-x86_64.rpm`; on openSUSE use `sudo zypper install --allow-unsigned-rpm ./SofaSwitch-Linux-x86_64.rpm`.
+- **Other Linux:** Download [SofaSwitch-Linux-x86_64.tar.gz](../../releases/latest/download/SofaSwitch-Linux-x86_64.tar.gz), unpack it and start `bin/sofaswitch`.
 
-## So geht’s
+## How to use it
 
-1. **Neue Szene** anklicken und einen Namen vergeben, etwa „Schreibtisch“. Hauptmonitor und Ton sind schon so ausgewählt, wie sie gerade eingestellt sind.
-2. Soll die Szene Monitore ein- oder ausschalten, bei **Monitore** den Haken setzen, abwählen, was aus sein soll, und die übrigen mit der Maus so ziehen, wie sie stehen.
-3. Auf Wunsch festlegen, womit die Szene startet: mit einem Tastenkürzel, mit einem Controller, der angeht, oder mit Tasten auf dem Controller. Dazu passt ein Programm, das mitstartet, etwa Steam Big Picture.
-4. Eine zweite Szene für den anderen Platz anlegen, etwa „Fernseher“.
-5. Wechseln: mit dem Tastenkürzel oder mit einem Klick auf das Symbol im Infobereich neben der Uhr. Unter Windows öffnet ein Doppelklick darauf das Fenster. Windows versteckt neue Symbole hinter dem kleinen Pfeil, von dort lässt es sich in die Taskleiste ziehen.
+1. Click **New scene** and give it a name, such as "Desk". The main display and the sound are already set to what you use right now.
+2. If the scene should turn displays on or off, tick the box next to **Displays**, untick the ones that should be off, and drag the others to match how they stand.
+3. If you like, choose what starts the scene: a hotkey, a controller that turns on, or buttons on the controller. A program can start with it, for example Steam Big Picture.
+4. Create a second scene for the other place, such as "TV".
+5. Switch with the hotkey or by clicking the icon in the system tray next to the clock. On Windows, a double-click on it opens the window. Windows hides new icons behind the small arrow; from there you can drag it onto the taskbar.
 
-## Was unter Linux geht
+## What works on Linux
 
-Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf Desktops. Beim Rest kommt es darauf an, was der Desktop erlaubt:
+Displays, sound, controllers and starting a program work on all five desktops. The rest depends on what the desktop allows:
 
-| Desktop | Fenster ziehen mit | Mauszeiger zieht mit | Tastenkürzel | Symbol im Infobereich |
+| Desktop | Windows move along | Mouse pointer moves along | Hotkeys | Tray icon |
 | --- | --- | --- | --- | --- |
-| KDE Plasma | ja | ja, mit installiertem Paket | ja, KDE fragt einmal nach | ja |
-| GNOME | ja, mit Erweiterung | ja, mit Erweiterung | ja ab GNOME 48, GNOME fragt einmal nach | in Ubuntu ja, sonst mit der Erweiterung [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) |
-| Cinnamon | ja | ja | ja | ja |
-| Xfce | ja | ja | ja | ja |
-| MATE | ja | ja | ja | ja, das Programm schaltet es auf Klick ein |
+| KDE Plasma | yes | yes, with the package installed | yes, KDE asks once | yes |
+| GNOME | yes, with an extension | yes, with an extension | yes from GNOME 48, GNOME asks once | yes on Ubuntu, otherwise with the extension [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) |
+| Cinnamon | yes | yes | yes | yes |
+| Xfce | yes | yes | yes | yes |
+| MATE | yes | yes | yes | yes, the program turns it on with one click |
 
-- Die Erweiterung für GNOME ist ab GNOME 45 im Paket dabei: Im Fenster auf **Erweiterung einschalten** klicken und einmal ab- und wieder anmelden.
-- KDE und GNOME sind hier mit Wayland gemeint, Cinnamon, Xfce und MATE mit X11. Das ist überall die Voreinstellung.
-- Was auf Ihrem Desktop nicht geht, sagt auch das Programm selbst.
-- Ohne Tastenkürzel hilft der Befehl `sofaswitch --scene "Fernseher"`. Er lässt sich in den Einstellungen des Desktops auf eine Taste legen.
+- The GNOME extension comes with the package, from GNOME 45: Click **Turn on extension** in the window, then log out and in again once.
+- KDE and GNOME here mean the Wayland session, Cinnamon, Xfce and MATE the X11 one. These are the defaults.
+- The program also tells you what does not work on your desktop.
+- Without hotkeys, use the command `sofaswitch --scene "TV"`. You can assign it to a key in the settings of your desktop.
 
-## Gut zu wissen
+## Good to know
 
-- **Anordnung:** Ohne Haken bei **Monitore** bleiben alle an und behalten Anordnung, Auflösung und Bildrate, nur der Hauptmonitor wechselt. Mit Haken gilt, was beim Speichern eingestellt war. **Wie jetzt** übernimmt den aktuellen Stand neu.
-- **Kein Bild?** Schaltet eine Szene zum ersten Mal Monitore ein oder aus, fragt das Programm, ob alles gut zu sehen ist. Ohne Antwort ist nach 20 Sekunden alles wieder wie vorher. Später führt **Letzten Wechsel rückgängig machen** zurück, im Fenster und im Infobereich.
-- **Fenster:** Mit umziehen die Fenster vom bisherigen Hauptmonitor und die von Monitoren, die ausgehen. Geht so ein Monitor wieder an, kommen sie dorthin zurück, in GNOME nur die, die jemand selbst dorthin gezogen hatte. Alle anderen bleiben, wo sie sind. Unter Windows bleiben auch die von Programmen mit Administratorrechten und auf anderen virtuellen Desktops stehen.
-- **Fernseher aus?** Ist der Monitor einer Szene gerade nicht zu finden, ändert sich nichts, und das Programm sagt Bescheid.
-- **Controller:** Jede Szene kann auf einen bestimmten hören, auf jeden per Bluetooth, auf jeden per USB oder auf jeden. So startet der eine den Fernseher und der andere den Schreibtisch, oder derselbe je nachdem, ob er am Kabel hängt. Passen mehrere Szenen, fragt das Programm nach, das geht mit Steuerkreuz, A und B vom Sofa aus.
-- **Controller wieder aus?** Je Szene geht es nach 10 Sekunden bis 5 Minuten zurück oder gar nicht. Kommt er vorher wieder oder hat inzwischen jemand selbst etwas umgestellt, bleibt alles.
-- **Empfänger, der immer steckt?** Dann merkt der Computer oft nicht, wann der Controller angeht. Dafür gibt es die Tasten auf dem Controller, etwa Ansicht + Menü eine Sekunde halten. Unter Windows geht das mit Controllern von Xbox und solchen, die sich so verhalten.
-- **Im Hintergrund:** Schließt man das Fenster, läuft das Programm im Infobereich weiter. Beenden lässt es sich dort im Menü.
-- **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. **Nach Updates suchen** im Menü des Symbols sieht sofort nach. Unter **Hilfe → Über SofaSwitch** lassen sich auch frühere wählen.
-- **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Hilfe → Über SofaSwitch** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
-- **Entfernen:** in Windows über **Einstellungen → Apps**, in Ubuntu, Debian und Mint mit `sudo apt remove sofaswitch`, in Fedora mit `sudo dnf remove sofaswitch`, in openSUSE mit `sudo zypper remove sofaswitch`. Ohne Installation: im Programm **Mit Windows starten** oder **Beim Anmelden starten** abschalten und die Datei löschen. Die Einstellungen bleiben in `%APPDATA%\SofaSwitch`, unter Linux in `~/.config/sofaswitch`.
+- **Arrangement:** Without the tick next to **Displays**, all displays stay on and keep their arrangement, resolution and refresh rate; only the main display changes. With the tick, the scene uses what was set when you saved it. **As now** takes over the current state again.
+- **Sound from the TV:** Over HDMI it exists only while the TV is on. A scene that turns the TV on therefore waits up to 15 seconds for it.
+- **No picture?** The first time a scene turns displays on or off, the program asks whether you can see everything. Without an answer, everything is back as it was after a minute, including the sound. Later, **Undo last switch** in the window or the tray menu takes you back.
+- **Windows:** The windows on the previous main display move along, and so do those on displays that turn off. When such a display turns on again, they return to it; on GNOME only the ones you had dragged there yourself. All others stay where they are. On Windows, those of programs with administrator rights and on other virtual desktops stay too.
+- **TV switched off?** If the display of a scene cannot be found, nothing changes and the program tells you.
+- **Controllers:** Each scene can listen for one particular controller, any Bluetooth one, any USB one or any at all. So one controller can start the TV and another the desk, or the same one does either, depending on whether it is plugged in. If several scenes fit, the program asks, and you can answer from the sofa with the D-pad, A and B.
+- **Controller off again?** For each scene, the program goes back after 10 seconds to 5 minutes, or not at all. If the controller returns before that, or someone has changed something in the meantime, everything stays.
+- **A receiver that is always plugged in?** Then the computer often does not notice when the controller turns on. Use the buttons on the controller instead, for example hold View + Menu for a second. On Windows this works with Xbox controllers and those that behave like one.
+- **In the background:** When you close the window, the program keeps running in the system tray. Its menu there lets you quit.
+- **Settings:** Language (English or German), light or dark look, starting with Windows and the search for updates are in the window under **Settings**.
+- **Updates:** The program tells you about new versions and installs them with one click. **Look for updates** in the menu of the tray icon checks right away. Under **Help → About SofaSwitch** you can also choose earlier ones.
+- **Privacy:** On start, the program asks GitHub for a new version at most every six hours. You can turn this off under **Settings**. Otherwise it does not go online, and your scenes stay on your computer.
+- **Uninstall:** on Windows under **Settings → Apps**, on Ubuntu, Debian and Mint with `sudo apt remove sofaswitch`, on Fedora with `sudo dnf remove sofaswitch`, on openSUSE with `sudo zypper remove sofaswitch`. Without installation: turn off **Start with Windows** or **Start at login** in the settings of the program and delete the file. The settings stay in `%APPDATA%\SofaSwitch`, on Linux in `~/.config/sofaswitch`.
 
-## Einblicke
+## Screenshots
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="packaging/bildschirm.png" alt="Drei Szenen mit Monitoren, Ton und Tastenkürzel, eine davon ist aktiv"><br><b>Alle Szenen auf einen Blick</b><br>Man sieht, was gerade gilt, was an- und ausgeht und welches Tastenkürzel wohin führt.</td>
-<td width="50%" align="center"><img src="packaging/szene.png" alt="Dialog einer Szene, in dem man Monitore abwählt und mit der Maus anordnet"><br><b>In einer Minute eingerichtet</b><br>Monitore an- oder abwählen, mit der Maus anordnen, Ton auswählen, fertig.</td>
+<td width="50%" align="center"><img src="packaging/screen.png" alt="Three scenes with displays, sound and hotkeys, one of them is active"><br><b>All scenes at a glance</b><br>See what is active, what turns on and off, and which hotkey leads where.</td>
+<td width="50%" align="center"><img src="packaging/scene.png" alt="Dialog of a scene for choosing displays and arranging them with the mouse"><br><b>Set up in a minute</b><br>Choose displays, arrange them with the mouse, pick the sound, done.</td>
 </tr>
 </table>
 
 ---
 
-[English](README.en.md) · [MIT-Lizenz](LICENSE) · [Lizenzen der Bibliotheken](../../releases/latest/download/LIZENZEN.txt) · [Fehler melden](../../issues) · [Sicherheitslücke melden](SECURITY.md) · [Mitentwickeln](CONTRIBUTING.md) · [Weitere Programme](https://dcbexter.github.io)
+[Deutsch](README.de.md) · [MIT License](LICENSE) · [Licenses of the libraries](../../releases/latest/download/LIZENZEN.txt) · [Report a bug](../../issues) · [Report a security issue](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [More software](https://dcbexter.github.io/en/)

@@ -2,6 +2,7 @@
 //! D-Bus der Sitzung.
 use super::{bus, has_owner};
 use crate::shared::Shared;
+use crate::text::tf;
 use crate::{scene::Conf, switch};
 use rust_bausteine::settings;
 use std::path::Path;
@@ -55,7 +56,7 @@ pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
     let problems = if has_owner(NAME) {
         match other().and_then(|other| other.call::<_, _, bool>("Switch", &(name,))) {
             Ok(true) => Vec::new(),
-            Ok(false) => vec![format!("Die Szene „{name}“ gibt es nicht.")],
+            Ok(false) => vec![tf!("Die Szene „{name}“ gibt es nicht.", "There is no scene “{name}”.")],
             Err(error) => vec![error.to_string()],
         }
     } else {
@@ -64,7 +65,7 @@ pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
         match conf.scenes.iter().find(|scene| scene.name == name) {
             // ohne Fenster kann niemand antworten
             Some(scene) => switch::to(scene, || true),
-            None => vec![format!("Die Szene „{name}“ gibt es nicht.")],
+            None => vec![tf!("Die Szene „{name}“ gibt es nicht.", "There is no scene “{name}”.")],
         }
     };
     for problem in &problems {

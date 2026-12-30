@@ -1,6 +1,7 @@
 //! Tasten: wie sie heißen und welche gerade gedrückt sind.
 pub use crate::key_names::ESCAPE;
 use crate::scene::Hotkey;
+use crate::text::tf;
 use eframe::egui;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyNameTextW, HOT_KEY_MODIFIERS, MAPVK_VK_TO_VSC_EX, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
@@ -13,7 +14,7 @@ const SHIFT: u16 = 0x10;
 const LEFT_WIN: u16 = 0x5B;
 const RIGHT_WIN: u16 = 0x5C;
 
-/// Der Name auf einer deutschen Tastatur, sonst der, den Windows kennt.
+/// Der eigene Name, sonst der, den Windows kennt.
 pub fn name(key: u16) -> String {
     if let Some(name) = crate::key_names::name(key) {
         return name;
@@ -27,7 +28,7 @@ pub fn name(key: u16) -> String {
     };
     match length {
         1.. => String::from_utf16_lossy(&text[..length as usize]),
-        _ => format!("Taste {key}"),
+        _ => tf!("Taste {key}", "Key {key}"),
     }
 }
 

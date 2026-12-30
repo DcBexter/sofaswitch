@@ -1,6 +1,7 @@
 //! Der Teil des Dialogs, in dem man Monitore ein- und ausschaltet und mit der Maus anordnet.
 use crate::layout::{Monitor, attach, devices, tidy};
 use crate::scene::{Area, Scene};
+use crate::text::{t, tf};
 use eframe::egui;
 use rust_bausteine::look::{self, icon, step};
 
@@ -40,17 +41,23 @@ pub fn add_new(layout: &mut Vec<Monitor>, now: &[Monitor]) {
 
 pub fn show(ui: &mut egui::Ui, scene: &mut Scene, now: &[Monitor]) {
     let mut chosen = !scene.layout.is_empty();
-    look::row(ui, "Monitore", |ui| {
+    look::row(ui, t("Monitore", "Displays"), |ui| {
         let check = ui.add_enabled_ui(chosen || !now.is_empty(), |ui| {
-            let check = ui.checkbox(&mut chosen, "Ein- und ausschalten und anordnen");
+            let check = ui.checkbox(&mut chosen, t("Ein- und ausschalten und anordnen", "Turn on and off and arrange"));
             if check.changed() {
                 scene.layout = if chosen { now.to_vec() } else { Vec::new() };
             }
-            check.on_hover_text("Ohne Haken bleiben alle Monitore so, wie sie beim Wechseln gerade sind.")
+            check.on_hover_text(t(
+                "Ohne Haken bleiben alle Monitore so, wie sie beim Wechseln gerade sind.",
+                "Without the tick, all displays stay as they are when switching.",
+            ))
         });
         if chosen
-            && look::button(ui, "Wie jetzt")
-                .on_hover_text("Übernimmt Anordnung, Auflösung und Bildrate, wie sie gerade eingestellt sind.")
+            && look::button(ui, t("Wie jetzt", "As now"))
+                .on_hover_text(t(
+                    "Übernimmt Anordnung, Auflösung und Bildrate, wie sie gerade eingestellt sind.",
+                    "Takes over arrangement, resolution and refresh rate as they are set right now.",
+                ))
                 .clicked()
             && !now.is_empty()
         {
@@ -69,12 +76,12 @@ pub fn show(ui: &mut egui::Ui, scene: &mut Scene, now: &[Monitor]) {
                 let is_main = monitor.main;
                 ui.add_enabled_ui(!is_main, |ui| {
                     ui.checkbox(&mut monitor.on, &monitor.device.name)
-                        .on_disabled_hover_text("Der Hauptmonitor ist immer an.");
+                        .on_disabled_hover_text(t("Der Hauptmonitor ist immer an.", "The main display is always on."));
                 });
                 ui.weak(match (is_main, monitor.on) {
-                    (true, _) => format!("Hauptmonitor, {}", mode(monitor)),
+                    (true, _) => tf!("Hauptmonitor, {}", "Main display, {}", mode(monitor)),
                     (_, true) => mode(monitor),
-                    _ => "aus".into(),
+                    _ => t("aus", "off").into(),
                 });
             })
             .response
@@ -142,7 +149,10 @@ fn canvas(ui: &mut egui::Ui, all: &mut [Monitor]) -> egui::Response {
             all.iter().enumerate().filter(|(other, monitor)| *other != at && monitor.on).map(|(_, m)| m.area).collect();
         all[at].area = attach(place, &others);
     }
-    response.on_hover_text("Monitore mit der Maus so ziehen, wie sie wirklich stehen.")
+    response.on_hover_text(t(
+        "Monitore mit der Maus so ziehen, wie sie wirklich stehen.",
+        "Drag the displays with the mouse to match how they really stand.",
+    ))
 }
 
 #[cfg(test)]

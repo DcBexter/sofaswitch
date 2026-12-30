@@ -1,5 +1,6 @@
 //! Startet das Programm einer Szene, wenn es nicht schon läuft.
-use crate::scene::BIG_PICTURE;
+use crate::scene::big_picture;
+use crate::text::tf;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -9,11 +10,11 @@ use std::process::{Command, Stdio};
 pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     let is_address = program.contains("://");
     // um etwas zu schließen, soll Steam nicht erst starten
-    if program == BIG_PICTURE[1].0 && !is_named_running("steam") {
+    if program == big_picture()[1].0 && !is_named_running("steam") {
         return Ok(());
     }
     let Some(path) = (if is_address { Some(program.into()) } else { find(program) }) else {
-        return Err(format!("„{program}“ gibt es nicht mehr."));
+        return Err(tf!("„{program}“ gibt es nicht mehr.", "“{program}” no longer exists."));
     };
     let is_starter = path.extension().is_some_and(|ending| ending == "desktop");
     let mut command = if is_starter {
@@ -41,7 +42,9 @@ pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     }
     // in einer eigenen Gruppe, damit es dieses Programm überlebt
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    let mut child = command.spawn().map_err(|error| format!("„{program}“ ließ sich nicht starten. ({error})"))?;
+    let mut child = command.spawn().map_err(|error| {
+        tf!("„{program}“ ließ sich nicht starten. ({error})", "“{program}” could not be started. ({error})")
+    })?;
     // sonst bleibt es nach seinem Ende als Eintrag stehen
     std::thread::spawn(move || child.wait());
     Ok(())

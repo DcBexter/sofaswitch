@@ -2,6 +2,7 @@
 use super::{edid, output_of};
 use crate::layout::Monitor;
 use crate::scene::{Area, Device};
+use crate::text::tf;
 use std::error::Error;
 use std::sync::{Mutex, OnceLock};
 use x11rb::connection::Connection;
@@ -38,9 +39,12 @@ pub struct X11 {
 /// Eine Verbindung für das ganze Programm, mehrere Threads dürfen sie gleichzeitig benutzen.
 pub fn x11() -> std::result::Result<&'static X11, String> {
     static X: OnceLock<std::result::Result<X11, String>> = OnceLock::new();
-    X.get_or_init(|| X11::connect().map_err(|error| format!("Die Bildschirme antworten nicht. ({error})")))
-        .as_ref()
-        .map_err(Clone::clone)
+    X.get_or_init(|| {
+        X11::connect()
+            .map_err(|error| tf!("Die Bildschirme antworten nicht. ({error})", "The displays do not answer. ({error})"))
+    })
+    .as_ref()
+    .map_err(Clone::clone)
 }
 
 /// Ein Fenster und wo es steht, mit Rahmen.
@@ -314,7 +318,9 @@ impl X11 {
 }
 
 pub fn monitors() -> std::result::Result<Vec<Monitor>, String> {
-    x11()?.monitors().map_err(|error| format!("Die Monitore ließen sich nicht abfragen. ({error})"))
+    x11()?.monitors().map_err(|error| {
+        tf!("Die Monitore ließen sich nicht abfragen. ({error})", "The displays could not be read. ({error})")
+    })
 }
 
 /// Was `xrandr` tun soll. Wer schon richtig läuft, bekommt nur seinen Platz genannt.
@@ -350,7 +356,12 @@ pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> std::result::Result<(), Str
         && now.iter().zip(wanted).all(|(now, wanted)| stays(now, wanted))
     {
         let done = x11()?.make_main(&main.port);
-        return done.map_err(|error| format!("Der Hauptmonitor ließ sich nicht wechseln. ({error})"));
+        return done.map_err(|error| {
+            tf!(
+                "Der Hauptmonitor ließ sich nicht wechseln. ({error})",
+                "The main display could not be changed. ({error})"
+            )
+        });
     }
     output_of("xrandr", &orders(now, wanted).iter().map(String::as_str).collect::<Vec<_>>()).map(|_| ())
 }
@@ -364,7 +375,9 @@ pub fn windows() -> Vec<Window> {
 /// einem Monitor, der ausging, dorthin, wo sie hergekommen sind.
 pub fn place(windows: &[Window], before: &[Monitor], now: &[Monitor], along: bool) -> std::result::Result<(), String> {
     let done = x11()?.place(windows, before, now, along);
-    done.map_err(|error| format!("Die Fenster ließen sich nicht verschieben. ({error})"))
+    done.map_err(|error| {
+        tf!("Die Fenster ließen sich nicht verschieben. ({error})", "The windows could not be moved. ({error})")
+    })
 }
 
 pub fn move_pointer(to: (i32, i32)) {

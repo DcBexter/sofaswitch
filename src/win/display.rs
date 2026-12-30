@@ -4,6 +4,7 @@
 //! die ganze Anordnung auf einmal: ein Pfad für jeden Monitor, der an sein soll. Was nicht dabei ist, geht aus.
 use crate::layout::{Monitor, park, shift};
 use crate::scene::{Area, Device};
+use crate::text::{t, tf};
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
@@ -30,8 +31,12 @@ fn text(wide: &[u16]) -> String {
     String::from_utf16_lossy(&wide[..wide.iter().position(|sign| *sign == 0).unwrap_or(wide.len())])
 }
 
+fn not_read() -> &'static str {
+    t("Die Monitore ließen sich nicht abfragen.", "The displays could not be read.")
+}
+
 fn failed(what: &str, code: impl std::fmt::Display) -> String {
-    format!("{what} (Fehler {code})")
+    tf!("{what} (Fehler {code})", "{what} (error {code})")
 }
 
 /// Eine Seite eines Pfads: Grafikkarte und Nummer darauf.
@@ -65,7 +70,7 @@ impl Config {
             let (mut paths, mut modes) = (0, 0);
             // SAFETY: beide Zähler leben länger als der Aufruf
             let sized = unsafe { GetDisplayConfigBufferSizes(which, &mut paths, &mut modes) };
-            sized.ok().map_err(|error| failed("Die Monitore ließen sich nicht abfragen.", error))?;
+            sized.ok().map_err(|error| failed(not_read(), error))?;
             let mut config = Config {
                 paths: vec![Default::default(); paths as usize],
                 modes: vec![Default::default(); modes as usize],
@@ -84,12 +89,16 @@ impl Config {
             if done == ERROR_INSUFFICIENT_BUFFER {
                 continue;
             }
-            done.ok().map_err(|error| failed("Die Monitore ließen sich nicht abfragen.", error))?;
+            done.ok().map_err(|error| failed(not_read(), error))?;
             config.paths.truncate(paths as usize);
             config.modes.truncate(modes as usize);
             return Ok(config);
         }
-        Err("Die Monitore ließen sich nicht abfragen, weil sie sich gerade ändern.".into())
+        Err(t(
+            "Die Monitore ließen sich nicht abfragen, weil sie sich gerade ändern.",
+            "The displays could not be read because they are changing right now.",
+        )
+        .into())
     }
 
     /// Erst die, die an sind. Für jeden, der aus ist, gibt es mehrere Pfade, einer genügt.
@@ -163,8 +172,9 @@ impl Config {
             };
             let is_it = |path: &&DISPLAYCONFIG_PATH_INFO| device(path).is_some_and(|it| it.id == monitor.device.id);
             let path = self.paths.iter().filter(is_free).find(is_it).ok_or_else(|| {
-                format!(
+                tf!(
                     "„{}“ lässt sich nicht einschalten. Kann die Grafikkarte so viele Monitore?",
+                    "“{}” cannot be turned on. Does the graphics card support that many displays?",
                     monitor.device.name
                 )
             })?;
@@ -222,7 +232,13 @@ impl Config {
         }
         match self.set(exact | SDC_ALLOW_CHANGES | SDC_VALIDATE) {
             0 => Ok(exact | SDC_ALLOW_CHANGES),
-            code => Err(failed("Windows hat die Anordnung der Monitore abgelehnt.", code)),
+            code => Err(failed(
+                t(
+                    "Windows hat die Anordnung der Monitore abgelehnt.",
+                    "Windows rejected the arrangement of the displays.",
+                ),
+                code,
+            )),
         }
     }
 
@@ -289,14 +305,16 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
 /// Schaltet auf diese Anordnung um und wartet, bis Windows damit fertig ist.
 pub fn apply(_now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
     let mut wanted = wanted.to_vec();
-    let main = wanted.iter().find(|monitor| monitor.main).cloned().ok_or("Kein Hauptmonitor")?;
+    let main = wanted.iter().find(|monitor| monitor.main).cloned().ok_or(t("Kein Hauptmonitor", "No main display"))?;
     shift(&mut wanted, (main.area.left, main.area.top));
     let config = Config::read(QDC_ALL_PATHS)?.with(&wanted)?;
     // erst prüfen lassen: Lehnt Windows es ab, hat sich noch nichts geändert
     let flags = config.check()?;
     match config.set(flags | SDC_APPLY | SDC_SAVE_TO_DATABASE) {
         0 => settle(&main.device.id, wanted.iter().filter(|monitor| monitor.on).count()),
-        code => Err(failed("Windows hat die Monitore nicht umgeschaltet.", code)),
+        code => {
+            Err(failed(t("Windows hat die Monitore nicht umgeschaltet.", "Windows did not switch the displays."), code))
+        }
     }
 }
 
@@ -313,7 +331,12 @@ fn settle(main: &str, count: usize) -> Result<(), String> {
             return Ok(());
         }
         if started.elapsed() > Duration::from_secs(10) {
-            return if is_main { Ok(()) } else { Err("Windows hat den Hauptmonitor nicht gewechselt.".into()) };
+            return if is_main {
+                Ok(())
+            } else {
+                Err(t("Windows hat den Hauptmonitor nicht gewechselt.", "Windows did not change the main display.")
+                    .into())
+            };
         }
         before = screens;
         std::thread::sleep(Duration::from_millis(100));

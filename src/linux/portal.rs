@@ -2,6 +2,7 @@
 //! gedrückt wurde (`GlobalShortcuts`, gibt es in KDE Plasma und in GNOME ab 48).
 use super::{bus, keys};
 use crate::scene::Scene;
+use crate::text::tf;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -97,7 +98,7 @@ pub fn register(scenes: &[Scene]) -> zbus::Result<(Option<Session>, Vec<usize>)>
     let list: Vec<(String, Options)> = wanted
         .iter()
         .map(|(_, scene, trigger)| {
-            let text = format!("Szene „{}“", scene.name);
+            let text = tf!("Szene „{}“", "Scene “{}”", scene.name);
             (id(scene), Options::from([("description", text.into()), ("preferred_trigger", trigger.as_str().into())]))
         })
         .collect();

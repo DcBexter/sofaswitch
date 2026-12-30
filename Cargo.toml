@@ -14,6 +14,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.19", features = ["look", "settings", "update", "window"] }
 serde = { version = "1", features = ["derive"] }
 rfd = "0.18"
+sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 # das Makro `interface` in sound.rs verlangt es unter eigenem Namen

@@ -2,6 +2,7 @@
 use super::{bus, edid, output_of};
 use crate::layout::Monitor;
 use crate::scene::{Area, Device};
+use crate::text::{t, tf};
 use serde_json::Value;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
@@ -64,7 +65,8 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
     let text = output_of(DOCTOR, &["-j"])?;
     // davor stehen manchmal Meldungen
     let json = text.find('{').map_or("", |start| &text[start..]);
-    list(json, edid::read).ok_or_else(|| "Die Monitore ließen sich nicht abfragen.".into())
+    list(json, edid::read)
+        .ok_or_else(|| t("Die Monitore ließen sich nicht abfragen.", "The displays could not be read.").into())
 }
 
 /// Die Befehle für `kscreen-doctor`. Wer schon richtig läuft, bekommt nur seinen Platz genannt.
@@ -151,7 +153,9 @@ pub fn move_windows(from: Area, to: Area) -> Result<(), String> {
     };
     let done = run();
     let _ = std::fs::remove_file(&file);
-    done.map_err(|error| format!("Die Fenster ließen sich nicht verschieben. ({error})"))
+    done.map_err(|error| {
+        tf!("Die Fenster ließen sich nicht verschieben. ({error})", "The windows could not be moved. ({error})")
+    })
 }
 
 /// Nimmt die Antworten des Desktops entgegen, auf die es hier nicht ankommt.

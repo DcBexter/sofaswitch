@@ -1,6 +1,7 @@
 //! Welcher Controller welche Szene startet und wann es wieder zurückgeht. Welche es gibt und was auf ihnen gedrückt ist,
 //! sagt `system::controllers`.
 use crate::scene::{Device, Scene};
+use crate::text::t;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -44,9 +45,9 @@ impl Wanted {
 
     pub fn text(&self) -> String {
         match self {
-            Wanted::Any => "Jeder Controller".into(),
-            Wanted::Bluetooth => "Jeder per Bluetooth".into(),
-            Wanted::Usb => "Jeder per USB".into(),
+            Wanted::Any => t("Jeder Controller", "Any controller").into(),
+            Wanted::Bluetooth => t("Jeder per Bluetooth", "Any via Bluetooth").into(),
+            Wanted::Usb => t("Jeder per USB", "Any via USB").into(),
             Wanted::One(device) => name(device),
         }
     }
@@ -127,6 +128,8 @@ impl Leave {
 
 /// Gedrückte Tasten, je eine ein Bit, so gezählt wie in XInput.
 pub mod button {
+    use crate::text::is_german;
+
     pub const UP: u16 = 1;
     pub const DOWN: u16 = 1 << 1;
     pub const LEFT: u16 = 1 << 2;
@@ -134,13 +137,14 @@ pub mod button {
     pub const A: u16 = 1 << 12;
     pub const B: u16 = 1 << 13;
 
-    const NAMES: [&str; 16] = [
-        "Hoch", "Runter", "Links", "Rechts", "Menü", "Ansicht", "L3", "R3", "LB", "RB", "LT", "RT", "A", "B", "X", "Y",
-    ];
+    const NAMES: [&str; 16] =
+        ["Up", "Down", "Left", "Right", "Menu", "View", "L3", "R3", "LB", "RB", "LT", "RT", "A", "B", "X", "Y"];
+    const GERMAN: [&str; 6] = ["Hoch", "Runter", "Links", "Rechts", "Menü", "Ansicht"];
 
     /// „Menü + Ansicht“
     pub fn text(held: u16) -> String {
-        let names = NAMES.iter().enumerate().filter(|(at, _)| held >> at & 1 == 1).map(|(_, name)| *name);
+        let name = |at: usize| GERMAN.get(at).filter(|_| is_german()).unwrap_or(&NAMES[at]);
+        let names = (0..NAMES.len()).filter(|at| held >> at & 1 == 1).map(|at| *name(at));
         names.collect::<Vec<_>>().join(" + ")
     }
 

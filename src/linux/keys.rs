@@ -3,6 +3,7 @@ use super::is_wayland;
 use super::x11::{X11, x11};
 pub use crate::key_names::ESCAPE;
 use crate::scene::Hotkey;
+use crate::text::tf;
 use eframe::egui;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -11,7 +12,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{ConnectionExt, GrabMode, KeyButMask, ModMask};
 
 pub fn name(key: u16) -> String {
-    crate::key_names::name(key).unwrap_or_else(|| format!("Taste {key}"))
+    crate::key_names::name(key).unwrap_or_else(|| tf!("Taste {key}", "Key {key}"))
 }
 
 /// Tastencode von Windows, Nummer und Name unter Linux

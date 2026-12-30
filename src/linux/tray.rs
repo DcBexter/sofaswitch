@@ -2,8 +2,9 @@
 //!
 //! Das Symbol zeigt der Desktop, dieses Programm beschreibt es nur (`StatusNotifierItem`). GNOME zeigt es nur mit einer
 //! Erweiterung, die etwa Ubuntu mitbringt.
-use super::{START_WITH, autostart, bus, is_wayland, keys, portal, single};
-use crate::shared::{LOOK_FOR_UPDATES, Shared, lock};
+use super::{autostart, bus, is_wayland, keys, portal, single, start_with};
+use crate::shared::{Shared, lock, look_for_updates};
+use crate::text::{t, tf};
 use crate::{NAME, switch};
 use eframe::egui;
 use ksni::blocking::{Handle, TrayMethods};
@@ -27,6 +28,7 @@ enum Order {
     Reload,
     Done,
     Tell,
+    Renew,
 }
 
 impl Tray {
@@ -72,6 +74,11 @@ impl Shared {
     /// Nach einem Wechsel.
     pub fn done(&self) {
         self.order(Order::Done);
+    }
+
+    /// Nach einem Wechsel der Sprache.
+    pub fn renew_menu(&self) {
+        self.order(Order::Renew);
     }
 
     pub fn tell(&self) {
@@ -122,20 +129,28 @@ impl Shared {
         for order in orders {
             match order {
                 Order::Reload => hotkeys.register(self),
+                Order::Renew => {}
                 Order::Done => {
                     if let Some(report) = self.report().filter(|report| !report.problems.is_empty()) {
-                        say(&format!("Szene „{}“", report.scene), &report.problems.join("\n"));
+                        say(&tf!("Szene „{}“", "Scene “{}”", report.scene), &report.problems.join("\n"));
                     }
                 }
                 Order::Tell if is_visible() => say(
-                    &format!("{NAME} läuft weiter"),
-                    "Ein Klick auf das Symbol im Infobereich wechselt die Szene oder beendet das Programm.",
+                    &tf!("{NAME} läuft weiter", "{NAME} keeps running"),
+                    t(
+                        "Ein Klick auf das Symbol im Infobereich wechselt die Szene oder beendet das Programm.",
+                        "A click on the icon in the system tray switches the scene or quits the program.",
+                    ),
                 ),
                 Order::Tell => say(
-                    &format!("{NAME} läuft weiter"),
-                    "Wenn Sie das Programm noch einmal starten, öffnet sich das Fenster wieder.",
+                    &tf!("{NAME} läuft weiter", "{NAME} keeps running"),
+                    t(
+                        "Wenn Sie das Programm noch einmal starten, öffnet sich das Fenster wieder.",
+                        "When you start the program once more, the window opens again.",
+                    ),
                 ),
             }
+            // die Beschriftungen kommen beim Auffrischen neu
             refresh(icon.as_ref());
         }
     }
@@ -288,24 +303,38 @@ impl ksni::Tray for Icon {
             all.push(CheckmarkItem { label: label(text), checked: *active, activate, ..Default::default() }.into());
         }
         if self.scenes.is_empty() {
-            all.push(StandardItem { label: "Noch keine Szene".into(), enabled: false, ..Default::default() }.into());
+            all.push(
+                StandardItem {
+                    label: t("Noch keine Szene", "No scene yet").into(),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
         }
         all.push(MenuItem::Separator);
         if self.shared.can_undo() {
             let undo = Box::new(|icon: &mut Self| icon.shared.undo());
-            let label = "Letzten Wechsel rückgängig machen".into();
+            let label = t("Letzten Wechsel rückgängig machen", "Undo last switch").into();
             all.push(StandardItem { label, activate: undo, ..Default::default() }.into());
         }
         let edit = Box::new(|icon: &mut Self| icon.shared.show_window());
-        all.push(StandardItem { label: "Szenen bearbeiten …".into(), activate: edit, ..Default::default() }.into());
+        all.push(
+            StandardItem {
+                label: t("Szenen bearbeiten …", "Edit scenes …").into(),
+                activate: edit,
+                ..Default::default()
+            }
+            .into(),
+        );
         let look = Box::new(|icon: &mut Self| icon.shared.show_updates());
-        all.push(StandardItem { label: LOOK_FOR_UPDATES.into(), activate: look, ..Default::default() }.into());
+        all.push(StandardItem { label: look_for_updates().into(), activate: look, ..Default::default() }.into());
         let toggle = Box::new(|icon: &mut Self| match autostart::set(!icon.autostart) {
             Ok(()) => icon.autostart = !icon.autostart,
             Err(problem) => say(NAME, &problem),
         });
         let checked = self.autostart;
-        all.push(CheckmarkItem { label: START_WITH.into(), checked, activate: toggle, ..Default::default() }.into());
+        all.push(CheckmarkItem { label: start_with().into(), checked, activate: toggle, ..Default::default() }.into());
         all.push(MenuItem::Separator);
         let quit = Box::new(|icon: &mut Self| {
             if icon.shared.updating.load(Relaxed) {
@@ -314,7 +343,7 @@ impl ksni::Tray for Icon {
             // Gespeichert wird bei jeder Änderung, zu tun bleibt nichts
             std::process::exit(0)
         });
-        all.push(StandardItem { label: "Beenden".into(), activate: quit, ..Default::default() }.into());
+        all.push(StandardItem { label: t("Beenden", "Quit").into(), activate: quit, ..Default::default() }.into());
         all
     }
 }
