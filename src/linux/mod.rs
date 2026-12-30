@@ -12,12 +12,14 @@ pub mod sound;
 pub mod tray;
 
 mod edid;
+mod gnome;
 mod kwin;
 mod mutter;
 mod portal;
 mod x11;
 
 use crate::scene::Limits;
+use gnome::Extension;
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -94,6 +96,31 @@ fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&done.stdout).into_owned())
 }
 
+fn gnome_limits(limits: &mut Limits) {
+    let extension = gnome::extension();
+    match extension {
+        Extension::Running => return,
+        Extension::AfterLogin => {
+            limits.notes.push("Nach dem nächsten Anmelden ziehen auch Fenster und Mauszeiger mit.");
+        }
+        Extension::Off => limits.fixes.push((
+            "Fenster und Mauszeiger ziehen in GNOME nur mit einer Erweiterung mit. Sie ist schon installiert.",
+            "Erweiterung einschalten",
+            gnome::turn_on,
+        )),
+        Extension::Missing => {}
+    }
+    (limits.windows, limits.pointer) = if extension == Extension::Missing {
+        (
+            Some("GNOME lässt unter Wayland kein Programm fremde Fenster verschieben."),
+            Some("GNOME lässt unter Wayland kein Programm den Mauszeiger bewegen."),
+        )
+    } else {
+        const LATER: &str = "Das geht, sobald die Erweiterung für GNOME läuft.";
+        (Some(LATER), Some(LATER))
+    };
+}
+
 /// Was auf diesem Desktop nicht geht.
 pub fn limits() -> Limits {
     let mut limits = Limits::default();
@@ -103,10 +130,7 @@ pub fn limits() -> Limits {
             Desktop::Kde => {
                 limits.pointer = Some("Den Mauszeiger darf in KDE Plasma nur das installierte Paket bewegen.");
             }
-            Desktop::Gnome => {
-                limits.windows = Some("GNOME lässt unter Wayland kein Programm fremde Fenster verschieben.");
-                limits.pointer = Some("GNOME lässt unter Wayland kein Programm den Mauszeiger bewegen.");
-            }
+            Desktop::Gnome => gnome_limits(&mut limits),
             _ => {
                 limits.windows = Some("Dieser Desktop lässt unter Wayland kein Programm fremde Fenster verschieben.");
                 limits.pointer = Some("Dieser Desktop lässt unter Wayland kein Programm den Mauszeiger bewegen.");
@@ -119,15 +143,22 @@ pub fn limits() -> Limits {
             );
         }
     }
-    if !tray::is_visible() {
+    if !tray::is_visible() && desktop() == Desktop::Mate {
+        const SETTING: [&str; 2] = ["org.mate.panel", "enable-sni-support"];
+        if output_of("gsettings", &["get", SETTING[0], SETTING[1]]).is_ok_and(|on| on.trim() == "true") {
+            limits.notes.push("Das Symbol im Infobereich erscheint nach dem nächsten Anmelden.");
+        } else {
+            limits.fixes.push((
+                "Das Symbol im Infobereich ist in MATE noch abgeschaltet.",
+                "Symbol einschalten",
+                || output_of("gsettings", &["set", SETTING[0], SETTING[1], "true"]).map(|_| ()),
+            ));
+        }
+    } else if !tray::is_visible() {
         limits.notes.push(match desktop() {
             Desktop::Gnome => {
                 "GNOME zeigt Symbole im Infobereich nur mit der Erweiterung „AppIndicator and KStatusNotifierItem \
                  Support“. Ohne sie öffnet sich dieses Fenster wieder, wenn Sie Szenenwechsel noch einmal starten."
-            }
-            Desktop::Mate => {
-                "MATE zeigt das Symbol im Infobereich erst nach diesem Befehl und einer neuen Anmeldung: \
-                 gsettings set org.mate.panel enable-sni-support true"
             }
             _ => {
                 "Dieser Desktop zeigt keine Symbole im Infobereich. Dieses Fenster öffnet sich wieder, wenn Sie \

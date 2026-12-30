@@ -142,6 +142,9 @@ jobs:
           # pactl für den Ton steckt in pulseaudio-utils, auch wenn PipeWire läuft
           DEB_RECOMMENDS: pulseaudio-utils, fontconfig, dbus, xdg-utils, xdg-desktop-portal | zenity, pkexec | policykit-1
           RPM_RECOMMENDS: pulseaudio-utils, fontconfig, xdg-utils, xdg-desktop-portal, polkit
+          DATEIEN: |
+            packaging/gnome/metadata.json usr/share/gnome-shell/extensions/szenenwechsel@dcbexter.github.io
+            packaging/gnome/extension.js usr/share/gnome-shell/extensions/szenenwechsel@dcbexter.github.io
         run: |
           sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends rpm
           sh .gemeinsam/ablauf/linux.sh

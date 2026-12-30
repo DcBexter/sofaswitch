@@ -160,6 +160,15 @@ impl App {
         for note in &self.limits.notes {
             ui.weak(*note);
         }
+        for (text, button, run) in self.limits.fixes.clone() {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(text);
+                if look::button(ui, button).clicked() {
+                    self.note = run().err();
+                    self.looked -= LOOK_AGAIN;
+                }
+            });
+        }
     }
 
     fn scenes(&mut self, ui: &mut egui::Ui) {

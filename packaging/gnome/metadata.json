@@ -1,0 +1,7 @@
+{
+  "uuid": "szenenwechsel@dcbexter.github.io",
+  "name": "Szenenwechsel",
+  "description": "Moves windows and the mouse pointer to the new main display when Szenenwechsel switches scenes",
+  "url": "https://github.com/DcBexter/szenenwechsel",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}

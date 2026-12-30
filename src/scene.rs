@@ -111,8 +111,11 @@ pub struct Now {
     pub sound: Option<String>,
 }
 
+/// Ein Hinweis, die Aufschrift des Knopfs daneben und was er tut.
+pub type Fix = (&'static str, &'static str, fn() -> Result<(), String>);
+
 /// Was auf diesem Desktop nicht geht, jeweils mit dem Grund. Unter Windows geht alles.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Limits {
     /// Fenster mitnehmen
     pub windows: Option<&'static str>,
@@ -120,6 +123,8 @@ pub struct Limits {
     pub pointer: Option<&'static str>,
     /// was jemand sonst wissen sollte
     pub notes: Vec<&'static str>,
+    /// was sich mit einem Klick ändern lässt
+    pub fixes: Vec<Fix>,
 }
 
 /// Was das Programm behält. Eigene Felder kommen dazu, ältere Dateien lassen sich trotzdem laden.
