@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Szenenwechsel
+Comment=Switches main display, sound and windows with one click or hotkey
+Comment[de]=Schaltet Hauptmonitor, Ton und Fenster mit einem Klick oder Tastenkürzel um
+Exec=szenenwechsel
+Icon=szenenwechsel
+Categories=Utility;
+Keywords=monitor;display;audio;tv;scene;Bildschirm;Fernseher;Hauptmonitor;Ton;
+Terminal=false
+StartupNotify=true
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

@@ -1,16 +1,14 @@
 //! Das Symbol im Infobereich mit seinem Menü und die Tastenkürzel. Beides braucht ein Fenster, das Nachrichten bekommt:
 //! Es ist nie zu sehen und lebt in einem eigenen Thread, auch wenn das eigentliche Fenster zu ist.
-use crate::scene::{Conf, Scene};
-use crate::{NAME, autostart, keys, sound, switch};
-use rust_bausteine::settings;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
+use super::{START_WITH, autostart, keys, sound};
+use crate::shared::Shared;
+use crate::{NAME, switch};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{GetCurrentThreadId, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
@@ -18,20 +16,20 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, EnumThreadWindows,
-    FindWindowW, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowThreadProcessId, HICON, IMAGE_ICON, IsIconic,
-    IsWindowVisible, KillTimer, LR_SHARED, LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_RESTORE, SetForegroundWindow,
-    SetTimer, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP,
-    WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_HOTKEY, WM_TIMER, WNDCLASSW, WS_POPUP,
+    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, IsIconic, IsWindowVisible, KillTimer, LR_SHARED,
+    LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindow,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU,
+    WM_ENDSESSION, WM_HOTKEY, WM_TIMER, WNDCLASSW, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
-const CLASS: PCWSTR = w!("SzenenwechselInfobereich");
+pub const CLASS: PCWSTR = w!("SzenenwechselInfobereich");
 const ICON: u32 = 1;
 
 const FROM_ICON: u32 = WM_APP + 1;
 const RELOAD: u32 = WM_APP + 2;
-const SHOW: u32 = WM_APP + 3;
+pub const SHOW: u32 = WM_APP + 3;
 const DONE: u32 = WM_APP + 4;
 const PAUSE: u32 = WM_APP + 5;
 const TELL: u32 = WM_APP + 6;
@@ -44,84 +42,26 @@ const AUTOSTART: u32 = 2;
 const QUIT: u32 = 3;
 const SCENES: u32 = 100;
 
-/// Was der letzte Wechsel ergeben hat.
-#[derive(Clone)]
-pub struct Report {
-    pub scene: String,
-    pub problems: Vec<String>,
-}
-
-/// Was Fenster und Infobereich gemeinsam benutzen.
-pub struct Shared {
-    file: PathBuf,
-    conf: Mutex<Conf>,
-    /// Szenen, deren Tastenkürzel schon vergeben war
-    taken: Mutex<Vec<usize>>,
-    report: Mutex<Option<Report>>,
-    /// Das Fenster ist offen. Dann holt es ein Klick nach vorn, statt ein zweites zu öffnen.
-    pub is_open: AtomicBool,
-    /// Gerade kann ein Update laufen, dann beendet das Menü nichts.
-    pub updating: AtomicBool,
+/// Was der Infobereich unter Windows braucht.
+pub struct Tray {
     window_thread: u32,
-    tray: AtomicIsize,
+    handle: AtomicIsize,
     taskbar_created: AtomicU32,
-    open: Sender<()>,
-    work: OnceLock<Sender<Scene>>,
 }
 
-static SHARED: OnceLock<Shared> = OnceLock::new();
-
-/// Eine Panik in einem Thread soll die anderen nicht mitreißen.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+impl Tray {
+    /// Aus dem Thread, dem das Fenster gehört.
+    pub fn new() -> Self {
+        Tray {
+            // SAFETY: ohne Argumente
+            window_thread: unsafe { GetCurrentThreadId() },
+            handle: AtomicIsize::new(0),
+            taskbar_created: AtomicU32::new(0),
+        }
+    }
 }
 
 impl Shared {
-    /// Aus dem Thread, dem das Fenster gehört. Über `open` bittet der Infobereich um das Fenster.
-    pub fn new(file: PathBuf, conf: Conf, open: Sender<()>) -> &'static Self {
-        SHARED.get_or_init(|| Shared {
-            file,
-            conf: Mutex::new(conf),
-            taken: Mutex::default(),
-            report: Mutex::default(),
-            is_open: AtomicBool::new(false),
-            updating: AtomicBool::new(false),
-            // SAFETY: ohne Argumente
-            window_thread: unsafe { GetCurrentThreadId() },
-            tray: AtomicIsize::new(0),
-            taskbar_created: AtomicU32::new(0),
-            open,
-            work: OnceLock::new(),
-        })
-    }
-
-    pub fn conf(&self) -> MutexGuard<'_, Conf> {
-        lock(&self.conf)
-    }
-
-    pub fn file(&self) -> &std::path::Path {
-        &self.file
-    }
-
-    pub fn save(&self) -> std::io::Result<()> {
-        settings::save(&self.file, &*self.conf())
-    }
-
-    pub fn is_taken(&self, scene: usize) -> bool {
-        lock(&self.taken).contains(&scene)
-    }
-
-    pub fn take_report(&self) -> Option<Report> {
-        lock(&self.report).take()
-    }
-
-    /// Wechselt im Hintergrund. Was dazukommt, solange noch ein Wechsel läuft, kommt danach an die Reihe.
-    pub fn switch(&self, scene: Scene) {
-        if let Some(work) = self.work.get() {
-            let _ = work.send(scene);
-        }
-    }
-
     /// Nach jeder Änderung an den Szenen: meldet die Tastenkürzel neu an.
     pub fn reload(&self) {
         self.post(RELOAD, 0);
@@ -132,20 +72,24 @@ impl Shared {
         self.post(PAUSE, paused.into());
     }
 
-    /// Sagt einmal, dass das Programm ohne Fenster weiterläuft.
-    pub fn tell_it_stays(&self) {
-        if !std::mem::replace(&mut self.conf().told_tray, true) {
-            let _ = self.save();
-            self.post(TELL, 0);
-        }
+    /// Nach einem Wechsel.
+    pub fn done(&self) {
+        self.post(DONE, 0);
     }
 
+    pub fn tell(&self) {
+        self.post(TELL, 0);
+    }
+
+    /// Hier findet Windows das Fenster selbst.
+    pub fn window_is(&self, _: &eframe::egui::Context) {}
+
     pub fn is_running(&self) -> bool {
-        self.tray.load(Relaxed) != 0
+        self.tray.handle.load(Relaxed) != 0
     }
 
     fn handle(&self) -> HWND {
-        HWND(self.tray.load(Relaxed) as *mut _)
+        HWND(self.tray.handle.load(Relaxed) as *mut _)
     }
 
     fn post(&self, message: u32, with: usize) {
@@ -156,17 +100,7 @@ impl Shared {
     }
 
     /// Startet den Infobereich und wartet, bis es ihn gibt.
-    pub fn start(&'static self) {
-        let (work, orders) = channel::<Scene>();
-        let _ = self.work.set(work);
-        std::thread::spawn(move || {
-            sound::set_up_thread();
-            for scene in orders {
-                let problems = switch::to(&scene);
-                *lock(&self.report) = Some(Report { scene: scene.name, problems });
-                self.post(DONE, 0);
-            }
-        });
+    pub fn start_tray(&'static self) {
         let (ready, is_ready) = channel();
         std::thread::spawn(move || self.run(&ready));
         let _ = is_ready.recv_timeout(Duration::from_secs(10));
@@ -200,8 +134,8 @@ impl Shared {
                 None,
             );
             let Ok(window) = made else { return };
-            self.taskbar_created.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
-            self.tray.store(window.0 as isize, Relaxed);
+            self.tray.taskbar_created.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
+            self.tray.handle.store(window.0 as isize, Relaxed);
             self.add_icon();
             self.register_hotkeys();
             let _ = ready.send(());
@@ -276,7 +210,7 @@ impl Shared {
             };
             done.is_err().then_some(index)
         };
-        *lock(&self.taken) = hotkeys.into_iter().enumerate().filter_map(register).collect();
+        self.set_taken(hotkeys.into_iter().enumerate().filter_map(register).collect());
     }
 
     fn release_hotkeys(&self) {
@@ -287,18 +221,10 @@ impl Shared {
         }
     }
 
-    fn switch_to(&self, index: usize) {
-        let scene = self.conf().scenes.get(index).cloned();
-        if let Some(scene) = scene {
-            self.switch(scene);
-        }
-    }
-
     /// Holt das Fenster nach vorn oder öffnet es.
     fn show_window(&self) {
         if !self.is_open.load(Relaxed) {
-            let _ = self.open.send(());
-            return;
+            return self.open_window();
         }
         unsafe extern "system" fn raise(window: HWND, _: LPARAM) -> BOOL {
             // SAFETY: ohne Zeiger
@@ -314,7 +240,7 @@ impl Shared {
             false.into()
         }
         // SAFETY: `raise` passt zur erwarteten Signatur
-        let _ = unsafe { EnumThreadWindows(self.window_thread, Some(raise), LPARAM(0)) };
+        let _ = unsafe { EnumThreadWindows(self.tray.window_thread, Some(raise), LPARAM(0)) };
     }
 
     fn show_menu(&self) {
@@ -339,7 +265,7 @@ impl Shared {
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             add(OPEN, "Szenen bearbeiten …", false);
-            add(AUTOSTART, "Mit Windows starten", autostart);
+            add(AUTOSTART, START_WITH, autostart);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             add(QUIT, "Beenden", false);
             let mut at = POINT::default();
@@ -387,7 +313,7 @@ fn wide<const N: usize>(text: &str) -> [u16; N] {
 }
 
 unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let Some(shared) = SHARED.get().filter(|shared| shared.is_running()) else {
+    let Some(shared) = Shared::get().filter(|shared| shared.is_running()) else {
         // SAFETY: gibt nur weiter, was Windows geschickt hat
         return unsafe { DefWindowProcW(window, message, w, l) };
     };
@@ -408,8 +334,7 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
             false,
         ),
         DONE => {
-            let report = lock(&shared.report).clone();
-            if let Some(report) = report.filter(|report| !report.problems.is_empty()) {
+            if let Some(report) = shared.report().filter(|report| !report.problems.is_empty()) {
                 shared.say(&format!("Szene „{}“", report.scene), &report.problems.join("\n"), true);
             }
             let mut data = shared.icon(NIF_TIP | NIF_SHOWTIP);
@@ -422,41 +347,11 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         WM_CLOSE => shared.quit(),
         WM_ENDSESSION if w.0 != 0 => shared.quit(),
         // der Explorer ist neu gestartet und hat das Symbol vergessen
-        _ if message == shared.taskbar_created.load(Relaxed) => shared.add_icon(),
+        _ if message == shared.tray.taskbar_created.load(Relaxed) => shared.add_icon(),
         // SAFETY: gibt nur weiter, was Windows geschickt hat
         _ => return unsafe { DefWindowProcW(window, message, w, l) },
     }
     LRESULT(0)
-}
-
-/// Das Programm läuft schon: Es soll sein Fenster zeigen.
-pub fn show_other() {
-    // SAFETY: ohne eigene Zeiger; ohne Fenster kommt ein Fehler
-    unsafe {
-        if let Ok(other) = FindWindowW(CLASS, None) {
-            // nur wer vorn ist, darf das weitergeben, und das ist gerade dieses Programm
-            let mut process = 0;
-            GetWindowThreadProcessId(other, Some(&mut process));
-            let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(process);
-            let _ = PostMessageW(Some(other), SHOW, WPARAM(0), LPARAM(0));
-        }
-    }
-}
-
-/// Beendet das laufende Programm und wartet darauf, damit das Setup seine Datei löschen kann.
-pub fn quit_other() {
-    // SAFETY: wie oben; das Handle wird wieder geschlossen
-    unsafe {
-        let Ok(other) = FindWindowW(CLASS, None) else { return };
-        let mut process = 0;
-        GetWindowThreadProcessId(other, Some(&mut process));
-        let handle = OpenProcess(PROCESS_SYNCHRONIZE, false, process);
-        let _ = PostMessageW(Some(other), WM_CLOSE, WPARAM(0), LPARAM(0));
-        if let Ok(handle) = handle {
-            WaitForSingleObject(handle, 10_000);
-            let _ = CloseHandle(handle);
-        }
-    }
 }
 
 #[cfg(test)]
