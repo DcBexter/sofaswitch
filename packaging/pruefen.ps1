@@ -55,7 +55,8 @@ $user = Add-Type -PassThru -Name User -Namespace Probe -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 '@
-$tray = $user::FindWindow('SzenenwechselInfobereich', $null)
+$tray = $user::FindWindow('SzenenwechselInfobereich', [NullString]::Value)
+if (!$tray) { throw 'Kein Infobereich' }
 function Send-Icon($event) { $null = $user::PostMessage($tray, 0x8001, 0, $event) }
 $null = $user::SetCursorPos(500, 400)
 Send-Icon 0x203
