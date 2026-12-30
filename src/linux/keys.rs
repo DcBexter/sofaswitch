@@ -187,7 +187,10 @@ impl Grabs {
     /// Gibt zurück, welche schon vergeben sind.
     pub fn register(&self, hotkeys: &[Option<Hotkey>]) -> Vec<usize> {
         self.release();
-        let Ok(layout) = Layout::read(&self.x) else { return Vec::new() };
+        let Ok(layout) = Layout::read(&self.x) else {
+            // ohne Tastatur ist keines angemeldet
+            return (0..hotkeys.len()).filter(|index| hotkeys[*index].is_some()).collect();
+        };
         let failed = |(index, hotkey): (usize, &Option<Hotkey>)| {
             let hotkey = (*hotkey)?;
             let codes = symbol(hotkey.key).map(|symbol| layout.codes(symbol.0)).unwrap_or_default();
