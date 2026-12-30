@@ -824,6 +824,15 @@ mod tests {
         assert_eq!(machine.set(|state| state.now.sound.clone()), Some("TV sound".into()));
     }
 
+    /// Eine Bluetooth-Box braucht manchmal, bis sie sich meldet. Wählt niemand etwas anderes, wartet der Wechsel darauf.
+    #[test]
+    fn a_missing_sound_may_still_come() {
+        let (machine, shared) = (Fake::new(), shared(&[]));
+        let headphones = Scene { sound: Some(device("Headphones")), ..Default::default() };
+        assert!(shared.now_to(&machine, &headphones)[0].contains("ist nicht da"));
+        assert!(machine.set(|state| state.clock) >= Duration::from_secs(15));
+    }
+
     #[test]
     fn why_there_is_no_sound() {
         let (machine, shared) = (Fake::new(), shared(&[]));
