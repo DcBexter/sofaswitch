@@ -2,12 +2,7 @@
 //! SofaSwitch: schaltet Monitore, Ton und Fenster gemeinsam um, aus dem Infobereich, mit einem Tastenkürzel oder einem
 //! Controller.
 //!
-//! - `--hidden` startet ohne Fenster, so ruft es der Eintrag im Autostart auf
-//! - `--quit` beendet das laufende Programm, das braucht das Setup
-//! - `--replace` wartet, bis die Version davor beendet ist, so startet die Update-Funktion die neue
-//! - `--scene Name` wechselt unter Linux zu einer Szene, für Tastenkürzel in den Einstellungen des Desktops
-//! - `--screenshot bild.png` speichert ein Bild des Fensters mit erfundenen Geräten und beendet das Programm, mit
-//!   `--dialog` eines vom Dialog einer Szene, mit `--settings` eines der Einstellungen, mit `--language en` auf Englisch
+//! Was sich beim Start mitgeben lässt, steht in [`Args`] und für alle in [`help`].
 //!
 //! Aussehen, Einstellungen und Updates kommen aus <https://github.com/DcBexter/rust-bausteine>.
 mod arrange;
@@ -31,6 +26,8 @@ use rust_bausteine::settings;
 use rust_bausteine::update::{Program, TEXTS};
 use scene::{Area, Conf, Device, Hotkey, Now, Scene};
 use shared::Shared;
+use std::ffi::OsString;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -76,48 +73,212 @@ fn translated(english: &'static str) -> &'static str {
     TEXTS.iter().find(|text| text.0 == english).map_or(english, |text| text.1)
 }
 
+/// Was beim Start mitgegeben wurde.
+#[derive(Debug, Default, PartialEq)]
+struct Args {
+    help: bool,
+    version: bool,
+    /// ohne Fenster, so ruft es der Eintrag im Autostart auf
+    hidden: bool,
+    /// beendet das laufende Programm, das braucht das Setup
+    quit: bool,
+    /// wartet, bis die Version davor beendet ist, so startet die Update-Funktion die neue
+    replace: bool,
+    /// wechselt zu dieser Szene, für Tastenkürzel in den Einstellungen des Desktops
+    scene: Option<String>,
+    /// Speichert hier ein Bild des Fensters mit erfundenen Geräten.
+    screenshot: Option<PathBuf>,
+    /// das Bild mit dem Dialog einer Szene
+    dialog: bool,
+    /// das Bild mit den Einstellungen
+    settings: bool,
+    language: Option<String>,
+}
+
+impl Args {
+    /// Sonst kommt zurück, was daran nicht stimmt.
+    fn parse(given: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
+        let mut args = Args::default();
+        let mut given = given.into_iter();
+        while let Some(arg) = given.next() {
+            let name = arg.to_string_lossy();
+            let mut value = || {
+                let value =
+                    given.next().filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with("--"));
+                value.ok_or_else(|| tf!("Hinter „{name}“ fehlt etwas.", "Something is missing after “{name}”."))
+            };
+            match &*name {
+                "-h" | "--help" => args.help = true,
+                "-V" | "--version" => args.version = true,
+                autostart::HIDDEN => args.hidden = true,
+                "--quit" => args.quit = true,
+                "--replace" => args.replace = true,
+                "--dialog" => args.dialog = true,
+                "--settings" => args.settings = true,
+                "--scene" if cfg!(windows) => {
+                    return Err(t("„--scene“ gibt es nur unter Linux.", "“--scene” is only available on Linux.").into());
+                }
+                "--scene" => args.scene = Some(value()?.to_string_lossy().into_owned()),
+                "--screenshot" => args.screenshot = Some(value()?.into()),
+                "--language" => args.language = Some(language(&value()?.to_string_lossy())?),
+                _ => return Err(tf!("„{name}“ kennt {NAME} nicht.", "{NAME} does not know “{name}”.")),
+            }
+        }
+        Ok(args)
+    }
+}
+
+fn language(wanted: &str) -> Result<String, String> {
+    if ["de", "en"].contains(&wanted) {
+        return Ok(wanted.into());
+    }
+    Err(tf!("Die Sprache „{wanted}“ gibt es nicht, nur de und en.", "There is no language “{wanted}”, only de and en."))
+}
+
+fn help() -> String {
+    let scene = t(
+        "  --scene NAME        zu dieser Szene wechseln, etwa für ein Tastenkürzel des Desktops\n",
+        "  --scene NAME        switch to this scene, such as for a hotkey of your desktop\n",
+    );
+    let scene = if cfg!(windows) { "" } else { scene };
+    tf!(
+        "{NAME} schaltet Monitore, Ton und Fenster gemeinsam um.\n\n\
+         Ohne Angaben öffnet sich das Fenster.\n\n\
+         {scene}  \
+           --hidden            ohne Fenster starten, nur im Infobereich\n  \
+           --quit              das laufende Programm beenden\n  \
+           --language de|en    Sprache dieser Ausgabe und der Bilder\n  \
+           -h, --help          diese Hilfe\n  \
+           -V, --version       die Version\n\n\
+         Für die Entwicklung:\n  \
+           --screenshot DATEI  Bild des Fensters mit erfundenen Geräten speichern,\n                      \
+                               mit --dialog das einer Szene, mit --settings das der Einstellungen\n  \
+           --replace           warten, bis die laufende Version beendet ist (für Updates)",
+        "{NAME} switches displays, sound and windows together.\n\n\
+         Without any options, the window opens.\n\n\
+         {scene}  \
+           --hidden            start without a window, only in the system tray\n  \
+           --quit              quit the running program\n  \
+           --language de|en    language of this output and of the pictures\n  \
+           -h, --help          this help\n  \
+           -V, --version       the version\n\n\
+         For development:\n  \
+           --screenshot FILE   save a picture of the window with made-up devices,\n                      \
+                               with --dialog that of a scene, with --settings that of the settings\n  \
+           --replace           wait until the running version has quit (for updates)",
+    )
+}
+
+/// Schreibt dorthin, wo jemand den Aufruf eingegeben hat.
+fn print(text: &str, is_error: bool) {
+    #[cfg(windows)]
+    if !console::is_there(is_error) {
+        // etwa aus einer Verknüpfung
+        let level = if is_error { rfd::MessageLevel::Error } else { rfd::MessageLevel::Info };
+        rfd::MessageDialog::new().set_level(level).set_title(NAME).set_description(text).show();
+        return;
+    }
+    // liest niemand mit, ist das kein Fehler
+    let _ = if is_error { writeln!(std::io::stderr(), "{text}") } else { writeln!(std::io::stdout(), "{text}") };
+}
+
+/// Windows gibt einem Programm mit Fenster keine Konsole mit.
+#[cfg(windows)]
+mod console {
+    use std::ffi::c_void;
+    use std::io::Write;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+        fn GetFileType(file: *mut c_void) -> u32;
+    }
+    const PARENT: u32 = u32::MAX;
+    const UNKNOWN: u32 = 0;
+
+    /// Kommt eine Ausgabe irgendwo an? Leiht sich dafür die Konsole, aus der der Aufruf kam.
+    pub fn is_there(is_error: bool) -> bool {
+        let handle = if is_error { std::io::stderr().as_raw_handle() } else { std::io::stdout().as_raw_handle() };
+        // SAFETY: beide nehmen jeden Wert, auch einen ungültigen
+        if unsafe { GetFileType(handle) } != UNKNOWN {
+            return true;
+        }
+        // SAFETY: wie oben
+        let is_lent = unsafe { AttachConsole(PARENT) } != 0;
+        if is_lent {
+            // dort steht schon die nächste Eingabezeile, denn die Konsole wartet nicht auf Programme mit Fenster
+            let _ = writeln!(std::io::stdout());
+        }
+        is_lent
+    }
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let has = |name: &str| args.iter().any(|arg| arg == name);
-    if has("--quit") {
+    text::set_language("");
+    match Args::parse(std::env::args_os().skip(1)) {
+        Ok(args) => run(args),
+        Err(problem) => {
+            let hint = t("„--help“ zeigt, was es gibt.", "“--help” shows what there is.");
+            print(&format!("{problem} {hint}"), true);
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(args: Args) -> ExitCode {
+    if let Some(language) = &args.language {
+        text::set_language(language);
+    }
+    if args.help || args.version {
+        print(&if args.help { help() } else { format!("{NAME} {}", PROGRAM.version) }, false);
+        return ExitCode::SUCCESS;
+    }
+    if args.quit {
         single::quit_other();
         return ExitCode::SUCCESS;
     }
-    text::set_language(&value_of(&args, "--language").unwrap_or_default());
     if let Some(new) = former::successor() {
-        let started = std::process::Command::new(new).args(&args).spawn();
+        let started = std::process::Command::new(new).args(std::env::args_os().skip(1)).spawn();
         return if started.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     let file = settings::folder(NAME, "sofaswitch").unwrap_or_default().join("settings.json");
-    if let Some(name) = value_of(&args, "--scene")
-        && let Some(code) = single::switch_other(&name, &file)
-    {
-        return code;
+    if let Some(name) = &args.scene {
+        if args.language.is_none() {
+            let conf: Option<Conf> = settings::load(&file).ok().flatten();
+            text::set_language(&conf.unwrap_or_default().language);
+        }
+        if let Some(code) = single::switch_other(name, &file) {
+            return code;
+        }
     }
-    let shot = value_of(&args, "--screenshot").map(PathBuf::from);
-    if shot.is_none() && single::is_second(has("--replace")) {
+    if let Some(path) = args.screenshot {
+        system::set_up();
+        let (conf, now) = example();
+        let picture = ui::Picture { path, now, dialog: args.dialog, settings: args.settings };
+        show(Shared::new(file, conf, channel().0), None, Some(picture));
+        return ExitCode::SUCCESS;
+    }
+    if single::is_second(args.replace) {
         single::show_other();
         return ExitCode::SUCCESS;
     }
-    system::set_up();
-    if shot.is_none() {
-        former::copy_settings(&file);
-        autostart::rename_former();
-    }
+    stay(file, args.hidden);
+    ExitCode::SUCCESS
+}
 
-    let (open, wanted) = channel();
-    if let Some(path) = shot {
-        let (conf, now) = example();
-        let picture = ui::Picture { path, now, dialog: has("--dialog"), settings: has("--settings") };
-        show(Shared::new(file, conf, open), None, Some(picture));
-        return ExitCode::SUCCESS;
-    }
+/// Bleibt im Infobereich, bis jemand das Programm beendet, und öffnet das Fenster, wenn es jemand möchte.
+fn stay(file: PathBuf, is_hidden: bool) {
+    system::set_up();
+    former::copy_settings(&file);
+    autostart::rename_former();
     let (conf, mut note) = match settings::load::<Conf>(&file) {
         Ok(found) => (found.unwrap_or_default(), None),
         Err(problem) => (Conf::default(), Some(messages::load(&problem, &file))),
     };
     text::set_language(&conf.language);
-    if !has(autostart::HIDDEN) || note.is_some() {
+    let (open, wanted) = channel();
+    if !is_hidden || note.is_some() {
         let _ = open.send(());
     }
     let shared = Shared::new(file, conf, open);
@@ -131,7 +292,6 @@ fn main() -> ExitCode {
         shared.tell_it_stays();
     }
     shared.remove_icon();
-    ExitCode::SUCCESS
 }
 
 /// Öffnet das Fenster und kehrt zurück, wenn es zu ist.
@@ -163,12 +323,6 @@ fn show(shared: &'static Shared, note: Option<String>, picture: Option<ui::Pictu
             .set_description(error.to_string())
             .show();
     }
-}
-
-/// Was hinter einem Argument steht, etwa der Pfad hinter `--screenshot`.
-fn value_of(args: &[String], name: &str) -> Option<String> {
-    let at = args.iter().position(|arg| arg == name)?;
-    args.get(at + 1).cloned()
 }
 
 /// Für das Bild in der README: nichts vom eigenen Rechner.
@@ -225,12 +379,43 @@ fn example() -> (Conf, Now) {
 mod tests {
     use super::*;
 
+    fn parse(given: &[&str]) -> Result<Args, String> {
+        Args::parse(given.iter().map(OsString::from))
+    }
+
+    /// So rufen es Setup, Autostart, Updates und die Bilder für die README auf.
     #[test]
-    fn the_value_of_an_argument() {
-        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(value_of(&args(&["--screenshot", "a.png"]), "--screenshot"), Some("a.png".into()));
-        assert_eq!(value_of(&args(&["--screenshot"]), "--screenshot"), None);
-        assert_eq!(value_of(&args(&[]), "--screenshot"), None);
+    fn known_calls_stay_as_they_are() {
+        assert_eq!(parse(&[]), Ok(Args::default()));
+        assert_eq!(parse(&["--quit"]), Ok(Args { quit: true, ..Default::default() }));
+        assert_eq!(parse(&["--hidden"]), Ok(Args { hidden: true, ..Default::default() }));
+        assert_eq!(parse(&["--replace"]), Ok(Args { replace: true, ..Default::default() }));
+        let picture = parse(&["--screenshot", "a.png", "--dialog", "--language", "en"]).unwrap();
+        assert_eq!(picture.screenshot, Some("a.png".into()));
+        assert!(picture.dialog && !picture.settings && picture.language == Some("en".into()));
+    }
+
+    #[test]
+    fn a_mistake_starts_nothing() {
+        for wrong in
+            [&["--unsinn"][..], &["Wohnzimmer"], &["--screenshot"], &["--screenshot", "--dialog"], &["--scene"]]
+        {
+            let problem = parse(wrong).unwrap_err();
+            assert!(problem.contains(&format!("„{}“", wrong[0])), "{problem}");
+        }
+        assert!(parse(&["--language", "fr"]).unwrap_err().contains("„fr“"));
+        assert_eq!(parse(&["--scene", "Sofa"]).is_ok(), cfg!(not(windows)));
+    }
+
+    #[test]
+    fn the_help_names_every_option() {
+        for name in
+            ["--hidden", "--quit", "--replace", "--screenshot", "--dialog", "--settings", "--language", "--help"]
+        {
+            assert!(help().contains(name), "{name}");
+        }
+        assert!(help().lines().all(|line| line.chars().count() <= 100));
+        assert_eq!(help().contains("--scene"), cfg!(not(windows)));
     }
 
     /// Abstände und Farben kommen aus rust-bausteine.
