@@ -123,7 +123,10 @@ $null = $setup.Handle
 if (!$setup.WaitForExit(90000)) { throw 'Der Umzug wartet auf jemanden' }
 if ($setup.ExitCode) { throw "Umzug: $($setup.ExitCode)" }
 if ($app.HasExited) { throw 'Der Umzug hat das laufende Programm beendet' }
-$next = Start-Process $exe '--replace' -PassThru -Wait
+# ohne -Wait: Das wartet auch auf das Programm, an das es weitergibt
+$next = Start-Process $exe '--replace' -PassThru
+$null = $next.Handle
+if (!$next.WaitForExit(15000)) { throw 'Gibt nicht weiter' }
 if ($next.ExitCode) { throw "Weitergabe: $($next.ExitCode)" }
 & $exe --quit | Out-Null
 if (!$app.WaitForExit(15000)) { throw 'Die alte Version endet nicht' }
