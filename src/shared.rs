@@ -314,6 +314,10 @@ impl Shared {
         if is_seen {
             self.set_kept(scene);
         }
+        // beim Abmelden bleiben nur Sekunden, und den Stand danach braucht niemand mehr
+        if self.closing.load(Relaxed) {
+            return done.problems;
+        }
         let after = switch::look(machine, before.has_monitors(), before.sound.is_some());
         let is_known = before.has_monitors() || before.sound.is_some();
         if is_known && after.map_or(done.reached.is_some(), |after| !before.is_active(&after)) {

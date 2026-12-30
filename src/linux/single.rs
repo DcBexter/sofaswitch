@@ -1,6 +1,6 @@
 //! Das Programm läuft nur einmal, ein zweiter Start gibt an das erste weiter. Beide finden sich über einen Namen im
 //! D-Bus der Sitzung.
-use super::{bus, has_owner, tray::say};
+use super::{bus, has_owner, is_wayland, tray::say};
 use crate::scene::Conf;
 use crate::shared::{Shared, lock};
 use crate::switch::{self, Computer};
@@ -73,7 +73,10 @@ fn switch_there(name: &str) -> zbus::Result<Vec<String>> {
     }
     // Immer wieder fragen statt auf eine Antwort zu warten: Bis jemand das Bild bestätigt, kann eine Minute vergehen
     loop {
-        let (is_done, problems): (bool, Vec<String>) = other.call("Outcome", &(number,))?;
+        let outcome: zbus::Result<(bool, Vec<String>)> = other.call("Outcome", &(number,));
+        let Ok((is_done, problems)) = outcome else {
+            return Ok(vec![tf!("{} wurde inzwischen beendet.", "{} was closed in the meantime.", crate::NAME)]);
+        };
         if is_done {
             return Ok(problems);
         }
@@ -182,9 +185,17 @@ fn quit_on_signal(shared: &'static Shared) {
     // SAFETY: `told_to_end` passt zur erwarteten Signatur und tut nur, was in einem Signal erlaubt ist
     unsafe { signal(SIGTERM, told_to_end) };
     std::thread::spawn(move || {
-        if woken.read_exact(&mut [0]).is_ok() {
+        if woken.read_exact(&mut [0]).is_err() {
+            return;
+        }
+        std::thread::spawn(|| {
             shared.wind_up();
             std::process::exit(0);
+        });
+        // Ist der Desktop vorher weg, lässt sich nichts mehr zurückschalten. Warten hielte nur das Abmelden auf.
+        while !is_wayland() || wayland_client::Connection::connect_to_env().is_ok() {
+            std::thread::sleep(Duration::from_millis(200));
         }
+        std::process::exit(0);
     });
 }
