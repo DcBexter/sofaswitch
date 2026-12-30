@@ -91,6 +91,11 @@ fn rect(handle: isize) -> Option<Area> {
     unsafe { GetWindowRect(hwnd(handle), &mut rect) }.ok().map(|()| area(rect))
 }
 
+fn is_open(handle: isize) -> bool {
+    // SAFETY: nur eine Abfrage
+    unsafe { IsWindow(Some(hwnd(handle))) }.as_bool()
+}
+
 /// Der Thread, dem ein Fenster gehört.
 fn thread_of(handle: isize) -> u32 {
     // SAFETY: ohne Zeiger; ein Fenster, das weg ist, gibt 0
@@ -178,6 +183,22 @@ impl Windows {
         self.all.iter().map(|window| (window.handle, window.rect)).collect()
     }
 
+    /// Wohin ein Fenster nach dem Wechsel gehört. None heißt, auf den neuen Hauptmonitor.
+    fn target<'a>(
+        &self,
+        window: &Window,
+        origin: Option<&Origin>,
+        screens: &'a [Screen],
+        along: bool,
+    ) -> Option<&'a Screen> {
+        let find = |id: &str| screens.iter().find(|screen| screen.id == id);
+        let was_on_main = self.main.as_ref().is_some_and(|main| main.id == window.screen.id);
+        let own = find(&window.screen.id).filter(|_| !(along && was_on_main));
+        // Sein alter Monitor ist gerade erst wieder angegangen, dann muss es nicht der Hauptmonitor sein.
+        let is_new = |home: &&Screen| !self.screens.iter().any(|screen| screen.id == home.id);
+        own.or_else(|| find(&origin?.screen.id).filter(is_new))
+    }
+
     /// Nach dem Wechsel. Ohne `along` bleibt jedes Fenster auf seinem Monitor, solange der noch an ist.
     pub fn place(&self, along: bool) {
         let screens = screens();
@@ -190,21 +211,9 @@ impl Windows {
         // Threads, deren Fenster nicht antworten: Auf deren andere Fenster wartet niemand noch einmal.
         let mut stuck = Vec::new();
         // von unten nach oben: Maximieren holt ein Fenster nach vorn, so bleibt die Reihenfolge
-        for window in self.all.iter().rev() {
-            // SAFETY: nur eine Abfrage
-            if !unsafe { IsWindow(Some(hwnd(window.handle))) }.as_bool() {
-                continue;
-            }
-            let was_on_main = self.main.as_ref().is_some_and(|main| main.id == window.screen.id);
-            let own = screens.iter().find(|screen| screen.id == window.screen.id);
+        for window in self.all.iter().rev().filter(|window| is_open(window.handle)) {
             let origin = origins.iter().find(|origin| origin.is_from(window));
-            // Sein alter Monitor ist gerade erst wieder angegangen, dann muss es nicht der Hauptmonitor sein.
-            let home = origin.and_then(|origin| screens.iter().find(|screen| screen.id == origin.screen.id));
-            let home = home.filter(|home| !self.screens.iter().any(|screen| screen.id == home.id));
-            let to = match own {
-                Some(own) if !(along && was_on_main) => own,
-                _ => home.unwrap_or(new_main),
-            };
+            let to = self.target(window, origin, &screens, along).unwrap_or(new_main);
             // wieder daheim gehört es nirgendwo anders mehr hin
             let is_home = origin.is_some_and(|origin| origin.screen.id == to.id);
             let is_there = screen_of(window.handle, &screens).is_some_and(|now| now.gdi == to.gdi);
@@ -219,8 +228,7 @@ impl Windows {
                 moved.push((window, to.id.clone(), is_home));
             }
         }
-        // SAFETY: nur eine Abfrage
-        origins.retain(|origin| unsafe { IsWindow(Some(hwnd(origin.handle))) }.as_bool());
+        origins.retain(|origin| is_open(origin.handle));
         // erst jetzt, wenn alle Fenster ihre Größe angepasst haben
         for (window, to, is_home) in moved {
             let handle = window.handle;
