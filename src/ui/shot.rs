@@ -15,8 +15,8 @@ impl App {
         self.now = picture.now;
         self.is_known = true;
         self.is_setting = picture.settings;
-        let scene = self.shared.conf().scenes.last().filter(|_| picture.dialog).cloned();
-        self.draft = scene.map(|scene| Draft::new(Some(0), scene));
+        let last = self.shared.conf().scenes.iter().cloned().enumerate().last();
+        self.draft = last.filter(|_| picture.dialog).map(|(index, scene)| Draft::new(Some(index), scene));
         self.shot = Some(Shot { path: picture.path, frames: 0, started: Instant::now() });
     }
 

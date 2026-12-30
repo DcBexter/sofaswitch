@@ -517,3 +517,15 @@ fn enter_closes_one_window_at_a_time() {
     press(&mut window, egui::Key::Enter);
     assert!(window.state().note.is_none() && window.state().is_setting);
 }
+
+/// Das Bild für die README zeigt eine Szene, an der nichts auszusetzen ist.
+#[test]
+fn the_picture_of_the_dialog_shows_no_warning() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let app = window.state_mut();
+    app.pose(Picture { path: PathBuf::new(), now: app.now.clone(), dialog: true, settings: false });
+    app.shot = None;
+    window.run_steps(6);
+    assert!(!says(&window, "heißt genauso") && !says(&window, "dasselbe Tastenkürzel"));
+}
