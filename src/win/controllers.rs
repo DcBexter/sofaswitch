@@ -92,38 +92,56 @@ fn instance(path: &str) -> Option<String> {
     Some(path.strip_prefix(r"\\?\")?.rsplit_once('#')?.0.replace('#', "\\").to_uppercase())
 }
 
-/// Geht vom Teil, der die Eingaben liefert, hinauf bis zum Gerät selbst.
+/// Ein Gerät in Windows: seine Kennung, sein Name dort und wie es sich am Anschluss selbst nennt.
+struct Node {
+    id: String,
+    name: Option<String>,
+    reported: Option<String>,
+}
+
 fn describe(instance: &str) -> Found {
-    let mut node = 0;
+    from_nodes(instance, &nodes(instance))
+}
+
+/// Vom Teil, der die Eingaben liefert, hinauf bis zu dem, woran alles hängt.
+fn nodes(instance: &str) -> Vec<Node> {
+    let (mut node, mut all) = (0, Vec::new());
     // SAFETY: `node` lebt länger als der Aufruf
-    let located = unsafe { CM_Locate_DevNodeW(&mut node, &HSTRING::from(instance), CM_LOCATE_DEVNODE_NORMAL) };
-    let (vendor, product) = vendor_and_product(instance).unwrap_or_default();
-    let fallback = || {
-        let device = Device { id: format!("{USB}{vendor}:{product}"), name: known_name(&vendor, &product, None) };
-        Some((instance.to_owned(), device))
-    };
-    if located != CR_SUCCESS {
-        return fallback();
+    let mut found = unsafe { CM_Locate_DevNodeW(&mut node, &HSTRING::from(instance), CM_LOCATE_DEVNODE_NORMAL) };
+    while found == CR_SUCCESS
+        && all.len() < 8
+        && let Some(id) = id_of(node)
+    {
+        let name = text(node, &DEVPKEY_Device_FriendlyName);
+        all.push(Node { id, name, reported: text(node, &DEVPKEY_Device_BusReportedDeviceDesc) });
+        // SAFETY: `node` lebt länger als der Aufruf
+        found = unsafe { CM_Get_Parent(&mut node, node, 0) };
     }
+    all
+}
+
+/// Das Gerät selbst ist das erste am USB oder alles mit derselben Bluetooth-Adresse.
+fn from_nodes(instance: &str, nodes: &[Node]) -> Found {
+    let (vendor, product) = vendor_and_product(instance).unwrap_or_default();
     let mut bluetooth: Option<(String, Option<String>)> = None;
-    for _ in 0..8 {
-        let Some(id) = id_of(node) else { break };
-        if id.starts_with("BTH") {
-            if let Some(address) = address(&id) {
-                let name = text(node, &DEVPKEY_Device_FriendlyName).filter(|_| id.contains(r"\DEV_"));
+    for node in nodes {
+        if node.id.starts_with("BTH") {
+            if let Some(address) = address(&node.id) {
+                let name = node.name.clone().filter(|_| node.id.contains(r"\DEV_"));
                 bluetooth = Some((address, name));
             }
-        } else if let Some(device) = usb(&id, || text(node, &DEVPKEY_Device_BusReportedDeviceDesc)) {
-            return Some((id, device));
-        }
-        // SAFETY: `node` lebt länger als der Aufruf
-        if unsafe { CM_Get_Parent(&mut node, node, 0) } != CR_SUCCESS {
+        } else if bluetooth.is_some() {
+            // ab hier kommt der Bluetooth-Adapter, und der steckt oft selbst am USB
             break;
+        } else if let Some(device) = usb(&node.id, || node.reported.clone()) {
+            return Some((node.id.clone(), device));
         }
     }
-    let Some((address, name)) = bluetooth else { return fallback() };
-    let id = format!("{BLUETOOTH}{address}");
-    Some((id.clone(), Device { id, name: known_name(&vendor, &product, name) }))
+    let (node, id, name) = match bluetooth {
+        Some((address, name)) => (format!("{BLUETOOTH}{address}"), format!("{BLUETOOTH}{address}"), name),
+        None => (instance.to_owned(), format!("{USB}{vendor}:{product}"), None),
+    };
+    Some((node, Device { id, name: known_name(&vendor, &product, name) }))
 }
 
 fn usb(id: &str, name: impl FnOnce() -> Option<String>) -> Option<Device> {
@@ -164,7 +182,9 @@ fn known_name(vendor: &str, product: &str, name: Option<String>) -> String {
         ("054C", "0CE6") => "DualSense".into(),
         ("054C", "0DF2") => "DualSense Edge".into(),
         ("057E", "2009") => "Switch Pro Controller".into(),
-        _ => name.filter(|name| !name.is_empty()).unwrap_or_else(|| "Controller".into()),
+        _ => name
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| if vendor == "045E" { "Xbox Controller" } else { "Controller" }.into()),
     }
 }
 
@@ -222,12 +242,12 @@ mod tests {
 
     #[test]
     fn what_the_ids_of_windows_say() {
-        let xbox = r"\\?\HID#{00001812-0000-1000-8000-00805f9b34fb}&Dev&VID_045e&PID_0b13&REV_0509&4416226cfd79&IG_00#a&1&0&0000#{4d1e55b2}";
+        let xbox = r"\\?\HID#{00001812-0000-1000-8000-00805f9b34fb}&Dev&VID_045e&PID_0b13&REV_0509&0a1b2c3d4e5f&IG_00#a&1&0&0000#{4d1e55b2}";
         let id = instance(xbox).unwrap();
         assert!(id.starts_with(r"HID\{00001812") && id.ends_with(r"\A&1&0&0000"));
         assert_eq!(vendor_and_product(&id), Some(("045E".into(), "0B13".into())));
-        assert_eq!(address(&id).as_deref(), Some("4416226CFD79"));
-        assert_eq!(address(r"BTHLE\DEV_4416226CFD79\B&9FE6B6E&0&4416226CFD79").as_deref(), Some("4416226CFD79"));
+        assert_eq!(address(&id).as_deref(), Some("0A1B2C3D4E5F"));
+        assert_eq!(address(r"BTHLE\DEV_0A1B2C3D4E5F\B&1A2B3C4&0&0A1B2C3D4E5F").as_deref(), Some("0A1B2C3D4E5F"));
         let sony =
             r"BTHENUM\{00001124-0000-1000-8000-00805F9B34FB}_VID&0002054C_PID&0CE6\8&1A2B&0&A0AB51C2D3E4_C00000000";
         assert_eq!(address(sony).as_deref(), Some("A0AB51C2D3E4"));
@@ -239,6 +259,43 @@ mod tests {
         assert_eq!(of(r"USB\VID_054C&PID_0CE6\6&1&0&3"), Some(("usb:054C:0CE6".into(), "DualSense".into())));
         assert_eq!(of(r"USB\VID_045E&PID_02FF&IG_00\1"), None);
         assert_eq!(of(r"USB\VID_1234&PID_5678&MI_03\7&1"), None);
+    }
+
+    /// Zwei Controller an einem Bluetooth-Adapter, der selbst am USB steckt.
+    #[test]
+    fn the_bluetooth_adapter_is_no_controller() {
+        let pad = |address: &str| {
+            let node = |id: String, name: Option<&str>, reported: &str| Node {
+                id: id.to_uppercase(),
+                name: name.map(Into::into),
+                reported: Some(reported.into()),
+            };
+            let service = "{00001812-0000-1000-8000-00805F9B34FB}";
+            let instance = format!(r"HID\{service}&DEV&VID_045E&PID_0B13&REV_0515&{address}&IG_00\D&9A8B7C6&0&0000");
+            let nodes = [
+                node(instance.clone(), None, ""),
+                node(
+                    format!(r"BTHLEDevice\{service}_Dev_VID&02045e_PID&0b13_REV&0515_{address}\c&2468ace&0&0016"),
+                    None,
+                    "Bluetooth LE Service",
+                ),
+                node(
+                    format!(r"BTHLE\Dev_{address}\b&1a2b3c4&0&{address}"),
+                    Some("Xbox Wireless Controller"),
+                    "Bluetooth LE Device",
+                ),
+                node(r"BTH\MS_BTHLE\a&5d6e7f8&0&3".into(), None, ""),
+                node(r"USB\VID_2357&PID_0604\0123456789AB".into(), None, "TP-Link UB500 Adapter"),
+            ];
+            from_nodes(&instance, &nodes).unwrap()
+        };
+        let (one, other) = (pad("0A1B2C3D4E5F"), pad("0A1B2C3D4E60"));
+        assert_eq!(one.1, Device { id: "bt:0A1B2C3D4E5F".into(), name: "Xbox Wireless Controller".into() });
+        assert_ne!(one.0, other.0);
+        assert_ne!(one.1.id, other.1.id);
+
+        let cable = Node { id: r"USB\VID_045E&PID_0B12\3039".into(), name: None, reported: Some("Controller".into()) };
+        assert_eq!(from_nodes(r"HID\VID_045E&PID_02FF&IG_00\1", &[cable]).unwrap().1.id, "usb:045E:0B12:3039");
     }
 
     /// Zeigt mit --nocapture, was gerade an ist. Ohne Controller ist die Liste leer.
