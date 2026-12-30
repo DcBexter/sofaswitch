@@ -1,7 +1,7 @@
 //! Was Fenster und Infobereich gemeinsam benutzen: die Szenen, der Thread, der wechselt, und was dabei herauskam.
 //! Den Infobereich selbst und die Tastenkürzel ergänzt `system::tray`.
 use crate::controller::{Hold, Leave, Wanted, Watch, scenes_for};
-use crate::scene::{Conf, Device, Hotkey, Scene};
+use crate::scene::{Conf, Device, Hotkey, Scene, set_hotkey_ids};
 use crate::switch::{self, Computer, Machine};
 use crate::system::{controllers, tray::Tray};
 use crate::text::{t, tf};
@@ -118,7 +118,9 @@ impl Shared {
         SHARED.get_or_init(|| Self::build(file, conf, open))
     }
 
-    fn build(file: PathBuf, conf: Conf, open: Sender<()>) -> Self {
+    fn build(file: PathBuf, mut conf: Conf, open: Sender<()>) -> Self {
+        // bevor jemand sortiert oder löscht: Danach wäre nicht mehr zu sehen, welche Szene welche Kennung hatte
+        set_hotkey_ids(&mut conf.scenes);
         Shared {
             file,
             conf: Mutex::new(conf),
@@ -160,8 +162,13 @@ impl Shared {
     pub fn save(&self) -> std::io::Result<()> {
         let _saving = lock(&self.saving);
         // eine Kopie: Schreiben kann dauern, und solange wartete jeder, der die Szenen braucht
-        let conf = self.conf().clone();
-        settings::save(&self.file, &conf)
+        let copy = {
+            let mut conf = self.conf();
+            // für neue Szenen
+            set_hotkey_ids(&mut conf.scenes);
+            conf.clone()
+        };
+        settings::save(&self.file, &copy)
     }
 
     pub fn is_taken(&self, scene: usize) -> bool {
@@ -771,6 +778,28 @@ mod tests {
         assert_eq!((orders.recv().unwrap().scene.name, shared.switching()), ("1".into(), Some("1".into())));
         shared.switch_by(hotkey(3));
         assert!(orders.try_recv().is_err());
+    }
+
+    /// Zwei gleichnamige Szenen, umsortiert, und danach fehlt die erste.
+    #[test]
+    fn same_names_do_not_swap_their_hotkeys() {
+        let scenes = [1, 2].map(|key| Scene { hotkey: Some(Hotkey { key, ..Default::default() }), ..tv() });
+        let shared = shared(&scenes);
+        let id_of = |key| {
+            let conf = shared.conf();
+            conf.scenes.iter().find(|scene| scene.hotkey.unwrap().key == key).unwrap().hotkey_id.clone()
+        };
+        shared.conf().scenes.swap(0, 1);
+        shared.save().unwrap();
+        assert_eq!((id_of(1), id_of(2)), ("Living room".into(), "Living room-2".into()));
+        shared.conf().scenes.pop();
+        shared.conf().scenes.push(scenes[0].clone());
+        shared.save().unwrap();
+        assert_eq!((id_of(1), id_of(2)), ("Living room".into(), "Living room-2".into()));
+        // und so stehen sie auch in der Datei
+        let saved: Conf = settings::load(shared.file()).ok().flatten().unwrap();
+        assert_eq!(saved.scenes[0].hotkey_id, "Living room-2");
+        std::fs::remove_file(shared.file()).unwrap();
     }
 
     /// Eine Szene, die mit dem Controller beginnt und endet.

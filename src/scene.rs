@@ -75,7 +75,7 @@ pub struct Scene {
     /// die neue Standardausgabe; ohne bleibt es die bisherige
     pub sound: Option<Device>,
     pub hotkey: Option<Hotkey>,
-    /// ihr Eintrag in [`hotkey_ids`], bevor sie einen anderen Namen bekam; leer heißt wie der Name
+    /// siehe [`set_hotkey_ids`]; leer nur bei einer neuen und in Dateien älterer Versionen
     pub hotkey_id: String,
     pub move_windows: bool,
     pub move_pointer: bool,
@@ -160,9 +160,17 @@ impl Scene {
     }
 }
 
-/// Woran sich das Tastenkürzel jeder Szene erkennen lässt, auch wenn sie später anders heißt: Unter Wayland fragte der
-/// Desktop sonst noch einmal, und das Kürzel wäre schon vergeben. Wollen mehrere denselben Namen, bekommt ihn die, die ihn
-/// schon hatte, sonst die erste, und die anderen eine Nummer dazu.
+/// Gibt jeder Szene, die noch keine hat, eine Kennung für ihr Tastenkürzel. Die behält sie, auch mit anderem Namen und an
+/// anderer Stelle: Unter Wayland merkt sich der Desktop das Kürzel dazu und fragte sonst noch einmal.
+pub fn set_hotkey_ids(scenes: &mut [Scene]) {
+    let ids = hotkey_ids(scenes);
+    for (scene, id) in scenes.iter_mut().zip(ids) {
+        scene.hotkey_id = id;
+    }
+}
+
+/// Wer noch keine Kennung hat, bekommt seinen Namen. Wollen mehrere denselben, bekommt ihn die, die ihn schon hatte, sonst
+/// die erste, und die anderen eine Nummer dazu.
 pub fn hotkey_ids(scenes: &[Scene]) -> Vec<String> {
     let wanted = |scene: &Scene| if scene.hotkey_id.is_empty() { &scene.name } else { &scene.hotkey_id }.clone();
     let rank = |at: usize| (scenes[at].hotkey_id.is_empty(), at);
@@ -305,20 +313,26 @@ impl Area {
 mod tests {
     use super::*;
 
+    /// Ältere Versionen zählten gleiche Namen jedes Mal neu durch. Dieselben Kennungen gelten weiter, sonst fragte der
+    /// Desktop bei jedem noch einmal.
     #[test]
-    fn a_scene_with_a_new_name_keeps_its_hotkey() {
+    fn a_scene_keeps_the_id_of_its_hotkey() {
         let named = |name: &str| Scene { name: name.into(), ..Default::default() };
-        // beide heißen gleich, und eine davon bekommt deshalb einen anderen Namen
-        for (renamed, ids) in [(0, ["TV", "TV-2"]), (1, ["TV", "TV-2"])] {
-            let mut scenes = vec![named("TV"), named("TV")];
-            assert_eq!(hotkey_ids(&scenes), ids);
-            scenes[renamed].hotkey_id = hotkey_ids(&scenes)[renamed].clone();
-            scenes[renamed].name = "Sofa".into();
-            assert_eq!(hotkey_ids(&scenes), ids);
-        }
-        // eine neue mit dem alten Namen nimmt ihn ihr nicht weg, auch nicht weiter oben
-        let renamed = Scene { hotkey_id: "TV".into(), ..named("Sofa") };
-        assert_eq!(hotkey_ids(&[named("TV"), renamed]), ["TV-2", "TV"]);
+        let ids = |scenes: &mut [Scene]| {
+            set_hotkey_ids(scenes);
+            scenes.iter().map(|scene| scene.hotkey_id.clone()).collect::<Vec<_>>()
+        };
+        let mut scenes = ["TV", "TV", "TV-2", "Desk", "TV"].map(named).to_vec();
+        assert_eq!(ids(&mut scenes), ["TV", "TV-3", "TV-2", "Desk", "TV-4"]);
+        // umsortiert, umbenannt, gelöscht
+        scenes.swap(0, 1);
+        scenes[1].name = "Sofa".into();
+        assert_eq!(ids(&mut scenes), ["TV-3", "TV", "TV-2", "Desk", "TV-4"]);
+        scenes.remove(1);
+        assert_eq!(ids(&mut scenes), ["TV-3", "TV-2", "Desk", "TV-4"]);
+        // eine neue mit dem Namen einer anderen nimmt ihr nichts weg, auch nicht weiter oben
+        scenes.insert(0, named("TV-3"));
+        assert_eq!(ids(&mut scenes)[..2], ["TV-3-2", "TV-3"]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Tastenkürzel unter Wayland. Dort vergibt sie der Desktop, das Programm schlägt nur welche vor und erfährt, wenn eines
 //! gedrückt wurde (`GlobalShortcuts`, gibt es in KDE Plasma und in GNOME ab 48).
 use super::{bus, keys};
-use crate::scene::{Scene, hotkey_ids};
+use crate::scene::Scene;
 use crate::text::{t, tf};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -39,9 +39,9 @@ pub fn is_there() -> bool {
 /// So lange darf der Dialog des Desktops offen bleiben.
 const ANSWERS: Duration = Duration::from_secs(300);
 
-/// Unter diesem Namen merkt sich der Desktop das Tastenkürzel jeder Szene.
-fn ids(scenes: &[Scene]) -> Vec<String> {
-    hotkey_ids(scenes).iter().map(|id| format!("scene-{id}")).collect()
+/// Unter diesem Namen merkt sich der Desktop das Tastenkürzel einer Szene.
+fn id(scene: &Scene) -> String {
+    format!("scene-{}", scene.hotkey_id)
 }
 
 /// Die Antwort auf eine Anfrage kommt als Signal, manchmal erst, wenn jemand einen Dialog beantwortet hat.
@@ -97,7 +97,6 @@ impl Session {
 /// Meldet die Tastenkürzel an und gibt zurück, welche Szenen keines bekommen haben. Beim ersten Mal fragt der Desktop
 /// nach.
 pub fn register(scenes: &[Scene]) -> zbus::Result<(Option<Session>, Vec<usize>)> {
-    let ids = ids(scenes);
     let has_hotkey = |index: &usize| scenes[*index].hotkey.is_some();
     let trigger = |index: usize| Some((index, keys::trigger(scenes[index].hotkey?)?));
     let wanted: Vec<(usize, String)> = (0..scenes.len()).filter_map(trigger).collect();
@@ -111,7 +110,7 @@ pub fn register(scenes: &[Scene]) -> zbus::Result<(Option<Session>, Vec<usize>)>
         .map(|(index, trigger)| {
             let text = tf!("Szene „{}“", "Scene “{}”", scenes[*index].name);
             (
-                ids[*index].clone(),
+                id(&scenes[*index]),
                 Options::from([("description", text.into()), ("preferred_trigger", trigger.as_str().into())]),
             )
         })
@@ -122,7 +121,7 @@ pub fn register(scenes: &[Scene]) -> zbus::Result<(Option<Session>, Vec<usize>)>
         Some(bound) => bound.try_clone()?.try_into()?,
         None => Vec::new(),
     };
-    let is_bound = |index: &usize| bound.iter().any(|(name, _)| *name == ids[*index]);
+    let is_bound = |index: &usize| bound.iter().any(|(name, _)| *name == id(&scenes[*index]));
     let missing = (0..scenes.len()).filter(has_hotkey).filter(|index| !is_bound(index)).collect();
     Ok((Some(session), missing))
 }
@@ -138,7 +137,7 @@ pub fn listen(pressed: impl Fn(&str)) -> zbus::Result<()> {
 }
 
 pub fn scene_of<'a>(scenes: &'a [Scene], pressed: &str) -> Option<&'a Scene> {
-    ids(scenes).iter().position(|id| id == pressed).map(|index| &scenes[index])
+    scenes.iter().find(|scene| id(scene) == pressed)
 }
 
 #[cfg(test)]
@@ -147,9 +146,8 @@ mod tests {
 
     #[test]
     fn scenes_with_the_same_name_keep_their_own_hotkey() {
-        let scenes = ["TV", "TV", "TV-2", "Desk", "TV"].map(|name| Scene { name: name.into(), ..Default::default() });
-        assert_eq!(ids(&scenes), ["scene-TV", "scene-TV-3", "scene-TV-2", "scene-Desk", "scene-TV-4"]);
-        assert!(std::ptr::eq(scene_of(&scenes, "scene-TV-3").unwrap(), &scenes[1]));
+        let scenes = ["TV", "TV-2"].map(|id| Scene { name: "TV".into(), hotkey_id: id.into(), ..Default::default() });
+        assert!(std::ptr::eq(scene_of(&scenes, "scene-TV-2").unwrap(), &scenes[1]));
         assert!(scene_of(&scenes, "scene-Gone").is_none());
     }
 }
