@@ -104,6 +104,7 @@ pub fn look(shared: &Shared) -> Seen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::switch::fake::LONGEST;
     use std::time::Instant;
 
     fn seen(autostart: bool) -> Seen {
@@ -140,6 +141,7 @@ mod tests {
         while ctx.has_requested_repaint() {
             // egui besteht darauf, dass jemand die Texturen abholt
             ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+            wait();
         }
         while watch.take().is_none() {
             wait();
@@ -184,7 +186,7 @@ mod tests {
             begun.send(()).unwrap();
             waits.recv().unwrap()
         });
-        has_begun.recv().unwrap();
+        has_begun.recv_timeout(LONGEST).unwrap();
         watch.look_now();
         answer.send(seen(false)).unwrap();
         answer.send(seen(true)).unwrap();

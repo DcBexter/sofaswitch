@@ -385,6 +385,7 @@ impl ksni::Tray for Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::switch::fake::LONGEST;
 
     #[test]
     fn undo_is_locked_during_a_switch() {
@@ -412,14 +413,14 @@ mod tests {
         let renew = one_at_a_time(move || {
             move || {
                 began.send(()).unwrap();
-                let _ = answers.recv();
+                let _ = answers.recv_timeout(LONGEST);
             }
         });
         renew();
-        begins.recv().unwrap();
+        begins.recv_timeout(LONGEST).unwrap();
         (0..3).for_each(|_| renew());
         drop(answer);
-        begins.recv().unwrap();
+        begins.recv_timeout(LONGEST).unwrap();
         assert!(begins.recv_timeout(std::time::Duration::from_millis(200)).is_err());
     }
 }

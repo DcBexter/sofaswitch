@@ -559,7 +559,7 @@ mod tests {
     use super::*;
     use crate::controller::USB;
     use crate::layout::tests::only;
-    use crate::switch::fake::{Fake, device};
+    use crate::switch::fake::{Fake, device, wait_until};
     use crate::test_folder::TestFolder;
 
     /// mit einem eigenen Ordner für die Einstellungen
@@ -594,14 +594,8 @@ mod tests {
         fn asked(&self, machine: &Fake, scene: &Scene, then: impl FnOnce(&Question)) -> Vec<String> {
             std::thread::scope(|threads| {
                 let done = threads.spawn(|| self.now_to(machine, scene));
-                let question = loop {
-                    if let Some(question) = self.question() {
-                        break question;
-                    }
-                    assert!(!done.is_finished(), "ohne Frage");
-                    std::thread::yield_now();
-                };
-                then(&question);
+                wait_until(|| self.question().is_some() || done.is_finished());
+                then(&self.question().expect("ohne Frage"));
                 done.join().unwrap()
             })
         }
@@ -743,9 +737,7 @@ mod tests {
         machine.set(|state| state.stands_still = true);
         std::thread::scope(|threads| {
             let done = threads.spawn(|| shared.now_to(&machine, &game));
-            while machine.on() != ["TV"] {
-                std::thread::yield_now();
-            }
+            wait_until(|| machine.on() == ["TV"]);
             shared.wind_up();
             done.join().unwrap();
         });
@@ -836,9 +828,7 @@ mod tests {
         let headphones = Scene { sound: Some(device("Headphones")), program: "player".into(), ..Default::default() };
         let problems = std::thread::scope(|threads| {
             let done = threads.spawn(|| shared.now_to(&machine, &headphones));
-            while !shared.only_waits() {
-                std::thread::yield_now();
-            }
+            wait_until(|| shared.only_waits());
             shared.switch(kept());
             assert!(!shared.only_waits(), "ein Wechsel löst ihn ab, nicht mehrere");
             done.join().unwrap()
@@ -857,9 +847,7 @@ mod tests {
         machine.set(|state| (state.stands_still, state.now.sounds) = (true, vec![device("Speakers")]));
         std::thread::scope(|threads| {
             let done = threads.spawn(|| shared.now_to(&machine, &kept()));
-            while machine.on() != ["TV"] {
-                std::thread::yield_now();
-            }
+            wait_until(|| machine.on() == ["TV"]);
             shared.switch(tv());
             std::thread::sleep(Duration::from_millis(50));
             assert!(!shared.only_waits());
@@ -909,7 +897,7 @@ mod tests {
         shared.work.set(work).unwrap();
         shared.conf().scenes.reverse();
         shared.switch_by(hotkey(1));
-        assert_eq!((orders.recv().unwrap().scene.name, shared.switching()), ("1".into(), Some("1".into())));
+        assert_eq!((orders.try_recv().unwrap().scene.name, shared.switching()), ("1".into(), Some("1".into())));
         shared.switch_by(hotkey(3));
         assert!(orders.try_recv().is_err());
     }
@@ -1158,9 +1146,7 @@ mod tests {
         machine.set(|state| (state.stands_still, state.no_sound) = (true, Some("pactl hängt".into())));
         let problems = shared.asked(&machine, &tv(), |question| {
             machine.set(|state| (state.stands_still, state.no_sound) = (false, None));
-            while machine.set(|state| state.now.sound.clone()) != Some("TV sound".into()) {
-                std::thread::yield_now();
-            }
+            wait_until(|| machine.set(|state| state.now.sound.clone()) == Some("TV sound".into()));
             question.answer.send(false).unwrap();
         });
         let all = problems.join(" ");

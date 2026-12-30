@@ -26,6 +26,17 @@ pub struct State {
     pub started: Vec<String>,
 }
 
+/// So lange dauert kein Test, auch nicht unter Last. Danach scheitert er, statt für immer zu hängen.
+pub const LONGEST: Duration = Duration::from_secs(30);
+
+pub fn wait_until(is_ready: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !is_ready() {
+        assert!(started.elapsed() < LONGEST, "darauf wartet der Test vergeblich");
+        std::thread::yield_now();
+    }
+}
+
 pub struct Fake {
     start: Instant,
     state: Mutex<State>,
@@ -137,6 +148,7 @@ impl Machine for Fake {
     }
 
     fn wait(&self, time: Duration) {
+        assert!(self.start.elapsed() < LONGEST, "der Wechsel wird nicht fertig");
         self.set(|state| state.clock += if state.stands_still { Duration::ZERO } else { time });
         std::thread::yield_now();
     }
