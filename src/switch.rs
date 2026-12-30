@@ -30,10 +30,13 @@ pub struct Haste {
 }
 
 impl Haste {
+    fn is_replaced(&self) -> bool {
+        self.only_sound.load(Relaxed) && self.next.load(Relaxed)
+    }
+
     /// So lange darf ein Tongerät noch auf sich warten lassen.
     fn sound_comes(&self) -> Duration {
-        let is_replaced = self.only_sound.load(Relaxed) && self.next.load(Relaxed);
-        if is_replaced { Duration::ZERO } else { SOUND_COMES }
+        if self.is_replaced() { Duration::ZERO } else { SOUND_COMES }
     }
 }
 
@@ -144,7 +147,8 @@ fn change(
     if !is_seen {
         return Outcome { problems: nobody_saw_it(go_back(machine, now, closing)), reached: None };
     }
-    let has_program = !scene.program.is_empty() && !closing.load(Relaxed);
+    let is_given_up = closing.load(Relaxed) || sound.is_err() && haste.is_replaced();
+    let has_program = !scene.program.is_empty() && !is_given_up;
     let program = if has_program { machine.start(&scene.program, &scene.arguments) } else { Ok(()) };
     let reached = Scene { sound: scene.sound.clone().filter(|_| sound.is_ok()), ..scene.clone() };
     let missing = change.missing.iter().map(|name| not_there(name));

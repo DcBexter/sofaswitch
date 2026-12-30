@@ -64,7 +64,7 @@ impl App {
                 self.draft = Some(self.new_draft());
             }
             let undo = |ui: &mut egui::Ui| look::button(ui, t("Letzten Wechsel rückgängig machen", "Undo last switch"));
-            if self.shared.can_undo() && ui.add_enabled_ui(self.is_free(), undo).inner.clicked() {
+            if self.shared.can_undo() && ui.add_enabled_ui(self.switching.is_none(), undo).inner.clicked() {
                 self.report = None;
                 self.shared.undo();
             }

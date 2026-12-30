@@ -33,6 +33,7 @@ fn window(size: [f32; 2]) -> Window {
     shared.set_taken(Vec::new());
     shared.end_question();
     shared.choose(None);
+    shared.pose_switch(None);
     let mut window = Harness::builder().with_size(size).with_theme(egui::Theme::Light).build_eframe(move |cc| {
         let icon = egui::IconData { rgba: vec![0; 4], width: 1, height: 1 };
         let picture = Picture { path: PathBuf::new(), now, dialog: false, settings: false };
@@ -619,6 +620,23 @@ fn a_switch_shows_as_long_as_it_takes() {
     shared.pose_switch(None);
     window.run_steps(3);
     assert!(!says(&window, "Wechselt zu"));
+}
+
+/// Fehlt nur noch ein Tongerät, geht es gleich weiter. Rückgängig machen ließe sich aber erst der Wechsel davor.
+#[test]
+fn whoever_waits_for_sound_may_choose_again() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let shared = window.state().shared;
+    let is_locked = |window: &Window, name| window.get_by_label(name).accesskit_node().is_disabled();
+    shared.pose_wait(Scene::default());
+    window.state_mut().switching = Some("Filmabend".into());
+    window.run_steps(3);
+    assert!(!is_locked(&window, "Wechseln zu „Wohnzimmer“"));
+    assert!(is_locked(&window, "Letzten Wechsel rückgängig machen"));
+    window.state_mut().switching = None;
+    window.run_steps(3);
+    assert!(!is_locked(&window, "Letzten Wechsel rückgängig machen"));
 }
 
 /// Unter Linux antwortet dabei ein anderes Programm, manchmal erst nach Sekunden.

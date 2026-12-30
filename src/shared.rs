@@ -202,9 +202,9 @@ impl Shared {
         }
     }
 
-    /// Der Wechsel wartet nur noch auf ein Tongerät. Der nächste löst ihn ab.
+    /// Der Wechsel wartet nur noch auf ein Tongerät, und noch hat ihn keiner abgelöst.
     pub fn only_waits(&self) -> bool {
-        self.haste.only_sound.load(Relaxed)
+        self.haste.only_sound.load(Relaxed) && !self.haste.next.load(Relaxed)
     }
 
     /// Zu dieser Szene geht es gerade.
@@ -291,6 +291,15 @@ impl Shared {
     #[cfg(test)]
     pub fn pose_switch(&self, scene: Option<&str>) {
         *lock(&self.pending) = scene.map(str::to_owned).into_iter().collect();
+        self.haste.only_sound.store(false, Relaxed);
+        *lock(&self.before) = None;
+    }
+
+    /// Als Test: Dem Wechsel fehlt nur noch ein Tongerät. Davor gab es schon einen.
+    #[cfg(test)]
+    pub fn pose_wait(&self, before: Scene) {
+        *lock(&self.before) = Some(before);
+        self.haste.only_sound.store(true, Relaxed);
     }
 
     /// Braucht noch jemand das Fenster für eine Antwort?
@@ -806,17 +815,20 @@ mod tests {
         let (machine, shared, (work, _orders)) = (Fake::new(), shared(&[]), channel());
         shared.work.set(work).unwrap();
         machine.set(|state| state.stands_still = true);
-        let headphones = Scene { sound: Some(device("Headphones")), ..Default::default() };
+        let headphones = Scene { sound: Some(device("Headphones")), program: "player".into(), ..Default::default() };
         let problems = std::thread::scope(|threads| {
             let done = threads.spawn(|| shared.now_to(&machine, &headphones));
             while !shared.only_waits() {
                 std::thread::yield_now();
             }
             shared.switch(kept());
+            assert!(!shared.only_waits(), "ein Wechsel löst ihn ab, nicht mehrere");
             done.join().unwrap()
         });
         assert!(problems[0].contains("„Headphones“ ist nicht da"), "{problems:?}");
         assert!(!shared.only_waits());
+        // dorthin will niemand mehr
+        assert_eq!(machine.set(|state| state.started.len()), 0);
     }
 
     /// Der Ton eines Fernsehers, der gerade erst angeht, braucht seine Zeit.
