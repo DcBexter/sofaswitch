@@ -3356,6 +3356,7 @@ dependencies = [
  "rust-bausteine",
  "serde",
  "serde_json",
+ "sys-locale",
  "wayland-client",
  "wayland-protocols-plasma",
  "windows",

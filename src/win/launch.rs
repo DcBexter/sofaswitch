@@ -1,5 +1,6 @@
 //! Startet das Programm einer Szene, wenn es nicht schon läuft.
-use crate::scene::BIG_PICTURE;
+use crate::scene::big_picture;
+use crate::text::tf;
 use std::path::Path;
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -17,10 +18,10 @@ pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     let is_address = program.contains("://");
     let path = Path::new(program);
     if !is_address && !path.exists() {
-        return Err(format!("„{program}“ gibt es nicht mehr."));
+        return Err(tf!("„{program}“ gibt es nicht mehr.", "“{program}” no longer exists."));
     }
     // um etwas zu schließen, soll Steam nicht erst starten
-    let nothing_to_close = program == BIG_PICTURE[1].0 && !is_named_running("steam.exe");
+    let nothing_to_close = program == big_picture()[1].0 && !is_named_running("steam.exe");
     if is_running(path) || nothing_to_close {
         return Ok(());
     }
@@ -40,9 +41,11 @@ pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     // SAFETY: alle Texte enden mit 0 und leben länger als der Aufruf
     match unsafe { ShellExecuteExW(&mut info) } {
         // Nein auf die Frage nach Administratorrechten ist kein Fehler
-        Err(error) if error.code() != ERROR_CANCELLED.to_hresult() => {
-            Err(format!("„{program}“ ließ sich nicht starten. ({})", error.message()))
-        }
+        Err(error) if error.code() != ERROR_CANCELLED.to_hresult() => Err(tf!(
+            "„{program}“ ließ sich nicht starten. ({})",
+            "“{program}” could not be started. ({})",
+            error.message()
+        )),
         _ => Ok(()),
     }
 }

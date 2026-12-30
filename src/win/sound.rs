@@ -3,6 +3,7 @@
 //! Zum Umstellen bietet Windows keine öffentliche Schnittstelle an. `IPolicyConfig` ist die, die auch die Einstellungen
 //! von Windows benutzen, seit Windows 7 unverändert.
 use crate::scene::Device;
+use crate::text::tf;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, ERole, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCommunications, eConsole,
@@ -97,7 +98,13 @@ pub fn make_current(device: &Device) -> std::result::Result<(), String> {
         }
         Ok(())
     };
-    set().map_err(|error| format!("„{}“ ließ sich nicht als Ausgabe einstellen. ({error})", device.name))
+    set().map_err(|error| {
+        tf!(
+            "„{}“ ließ sich nicht als Ausgabe einstellen. ({error})",
+            "“{}” could not be set as the output. ({error})",
+            device.name
+        )
+    })
 }
 
 #[cfg(test)]

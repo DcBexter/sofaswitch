@@ -1,4 +1,5 @@
 //! Mit Windows starten: ein Eintrag für das eigene Konto, den auch der Task-Manager zeigt. Das Setup entfernt ihn wieder.
+use crate::text::{t, tf};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
@@ -64,7 +65,8 @@ fn remove(key: PCWSTR, name: PCWSTR) -> WIN32_ERROR {
 
 pub fn set(on: bool) -> Result<(), String> {
     let done = if on {
-        let command = command().ok_or("Das Programm findet seine eigene Datei nicht.")?;
+        let command = command()
+            .ok_or(t("Das Programm findet seine eigene Datei nicht.", "The program cannot find its own file."))?;
         let text = HSTRING::from(command);
         let bytes = (text.len() as u32 + 1) * 2;
         let REG_VALUE_TYPE(kind) = REG_SZ;
@@ -74,5 +76,11 @@ pub fn set(on: bool) -> Result<(), String> {
     } else {
         remove(RUN, NAME).ok()
     };
-    done.map_err(|error| format!("Der Start mit Windows ließ sich nicht ändern. ({})", error.message()))
+    done.map_err(|error| {
+        tf!(
+            "Der Start mit Windows ließ sich nicht ändern. ({})",
+            "Starting with Windows could not be changed. ({})",
+            error.message()
+        )
+    })
 }

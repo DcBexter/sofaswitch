@@ -4,6 +4,7 @@ use crate::controller::{Hold, Leave, Watch, scenes_for};
 use crate::scene::{Conf, Device, Scene};
 use crate::switch;
 use crate::system::{controllers, sound, tray::Tray};
+use crate::text::t;
 use rust_bausteine::settings;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering::Relaxed};
@@ -11,8 +12,8 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-/// So lange wartet das Programm auf die Antwort, ob ein Bild da ist.
-const ANSWER: Duration = Duration::from_secs(20);
+/// So lange wartet das Programm auf die Antwort, ob ein Bild da ist. Der Fernseher kann ein paar Räume weiter stehen.
+const ANSWER: Duration = Duration::from_secs(60);
 
 /// Was der letzte Wechsel ergeben hat.
 #[derive(Clone)]
@@ -69,7 +70,9 @@ pub struct Shared {
 }
 
 /// im Menü des Infobereichs
-pub const LOOK_FOR_UPDATES: &str = "Nach Updates suchen";
+pub fn look_for_updates() -> &'static str {
+    t("Nach Updates suchen", "Look for updates")
+}
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
 

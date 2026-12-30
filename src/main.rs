@@ -7,7 +7,7 @@
 //! - `--replace` wartet, bis die Version davor beendet ist, so startet die Update-Funktion die neue
 //! - `--scene Name` wechselt unter Linux zu einer Szene, für Tastenkürzel in den Einstellungen des Desktops
 //! - `--screenshot bild.png` speichert ein Bild des Fensters mit erfundenen Geräten und beendet das Programm, mit
-//!   `--dialog` eines vom Dialog einer Szene
+//!   `--dialog` eines vom Dialog einer Szene, mit `--settings` eines der Einstellungen, mit `--language en` auf Englisch
 //!
 //! Aussehen, Einstellungen und Updates kommen aus https://github.com/DcBexter/rust-bausteine.
 mod arrange;
@@ -22,6 +22,7 @@ mod switch;
 #[cfg_attr(windows, path = "win/mod.rs")]
 #[cfg_attr(not(windows), path = "linux/mod.rs")]
 mod system;
+mod text;
 mod ui;
 
 use eframe::egui;
@@ -35,6 +36,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::channel;
 use system::{autostart, single};
+use text::{is_german, t, tf};
+
 pub const NAME: &str = "SofaSwitch";
 const ABOUT: &str = "Switches displays, sound and windows with one click, hotkey or controller";
 
@@ -56,14 +59,17 @@ pub const PROGRAM: Program = Program {
     start_args: &["--replace"],
     terminal: false,
     special: || None,
-    translate: german,
+    translate: translated,
 };
 
 /// Die neue Version läuft schon, diese endet mit ihrem Fenster.
 pub static REPLACED: AtomicBool = AtomicBool::new(false);
 
-/// Die deutsche Fassung der Texte aus dem Update-Fenster.
-fn german(english: &'static str) -> &'static str {
+/// Die Texte aus dem Update-Fenster in der Sprache des Programms.
+fn translated(english: &'static str) -> &'static str {
+    if !is_german() {
+        return english;
+    }
     if english == ABOUT {
         return "Schaltet Monitore, Ton und Fenster mit einem Klick, Tastenkürzel oder Controller um";
     }
@@ -77,6 +83,7 @@ fn main() -> ExitCode {
         single::quit_other();
         return ExitCode::SUCCESS;
     }
+    text::set_language(&value_of(&args, "--language").unwrap_or_default());
     if let Some(new) = former::successor() {
         let started = std::process::Command::new(new).args(&args).spawn();
         return if started.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
@@ -108,6 +115,7 @@ fn main() -> ExitCode {
         Ok(found) => (found.unwrap_or_default(), None),
         Err(problem) => (Conf::default(), Some(messages::load(&problem, &file))),
     };
+    text::set_language(&conf.language);
     if !has(autostart::HIDDEN) || note.is_some() {
         let _ = open.send(());
     }
@@ -151,7 +159,7 @@ fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, No
         // ohne Konsole bliebe der Fehler sonst unsichtbar
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
-            .set_title(format!("Das Fenster von {NAME} öffnet sich nicht"))
+            .set_title(tf!("Das Fenster von {NAME} öffnet sich nicht", "The window of {NAME} does not open"))
             .set_description(error.to_string())
             .show();
     }
@@ -177,10 +185,10 @@ fn example() -> (Conf, Now) {
         scale: 1.0,
         ..Default::default()
     };
-    let desk = monitor("Monitor am Schreibtisch", true, true, 0, 2560, 1440, 144_000);
-    let side = monitor("Zweiter Monitor", true, false, 2560, 1920, 1080, 60_000);
-    let tv = monitor("Fernseher", false, false, 4480, 3840, 2160, 120_000);
-    let (speakers, tv_sound) = (device("Lautsprecher"), device("Fernseher (HDMI)"));
+    let desk = monitor(t("Monitor am Schreibtisch", "Desk monitor"), true, true, 0, 2560, 1440, 144_000);
+    let side = monitor(t("Zweiter Monitor", "Second monitor"), true, false, 2560, 1920, 1080, 60_000);
+    let tv = monitor(t("Fernseher", "TV"), false, false, 4480, 3840, 2160, 120_000);
+    let (speakers, tv_sound) = (device(t("Lautsprecher", "Speakers")), device(t("Fernseher (HDMI)", "TV (HDMI)")));
     let hotkey = |key| Some(Hotkey { ctrl: true, alt: true, key, ..Default::default() });
     let monitors = vec![desk, side, tv];
     let scene = |name: &str, on: [bool; 3], sound: &Device, key, program: &str| {
@@ -200,9 +208,9 @@ fn example() -> (Conf, Now) {
         }
     };
     let mut scenes = vec![
-        scene("Schreibtisch", [true, true, false], &speakers, 0x53, ""),
-        scene("Wohnzimmer", [false, false, true], &tv_sound, 0x57, scene::BIG_PICTURE[0].0),
-        scene("Filmabend", [true, false, true], &tv_sound, 0x46, r"C:\Program Files\VLC\VLC.exe"),
+        scene(t("Schreibtisch", "Desk"), [true, true, false], &speakers, 0x53, ""),
+        scene(t("Wohnzimmer", "Living room"), [false, false, true], &tv_sound, 0x57, scene::big_picture()[0].0),
+        scene(t("Filmabend", "Movie night"), [true, false, true], &tv_sound, 0x46, r"C:\Program Files\VLC\VLC.exe"),
     ];
     scenes[1].controller = Some(controller::Wanted::Bluetooth);
     let film = &mut scenes[2];

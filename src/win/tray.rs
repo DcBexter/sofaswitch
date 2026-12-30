@@ -1,7 +1,8 @@
 //! Das Symbol im Infobereich mit seinem Menü und die Tastenkürzel. Beides braucht ein Fenster, das Nachrichten bekommt:
 //! Es ist nie zu sehen und lebt in einem eigenen Thread, auch wenn das eigentliche Fenster zu ist.
-use super::{START_WITH, autostart, keys, sound};
-use crate::shared::{LOOK_FOR_UPDATES, Shared};
+use super::{autostart, keys, sound, start_with};
+use crate::shared::{Shared, look_for_updates};
+use crate::text::{t, tf};
 use crate::{NAME, switch};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
@@ -71,6 +72,9 @@ impl Tray {
 
 impl Shared {
     /// Nach jeder Änderung an den Szenen: meldet die Tastenkürzel neu an.
+    /// Das Menü entsteht bei jedem Klick neu, zu tun bleibt nichts.
+    pub fn renew_menu(&self) {}
+
     pub fn reload(&self) {
         self.post(RELOAD, 0);
     }
@@ -301,17 +305,18 @@ impl Shared {
                 add(id, &text, scene.is_active(&now));
             }
             if scenes.is_empty() {
-                let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, w!("Noch keine Szene"));
+                let _ =
+                    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(t("Noch keine Szene", "No scene yet")));
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             if self.can_undo() {
-                add(UNDO, "Letzten Wechsel rückgängig machen", false);
+                add(UNDO, t("Letzten Wechsel rückgängig machen", "Undo last switch"), false);
             }
-            add(OPEN, "Szenen bearbeiten …", false);
-            add(LOOK, LOOK_FOR_UPDATES, false);
-            add(AUTOSTART, START_WITH, autostart);
+            add(OPEN, t("Szenen bearbeiten …", "Edit scenes …"), false);
+            add(LOOK, look_for_updates(), false);
+            add(AUTOSTART, start_with(), autostart);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            add(QUIT, "Beenden", false);
+            add(QUIT, t("Beenden", "Quit"), false);
             // Unter dem Mauszeiger bleibt Platz: Der zweite Klick eines Doppelklicks soll keinen Eintrag treffen.
             let (at, (x, y)) = (pointer(), double_click_size());
             let around = TPMPARAMS {
@@ -401,13 +406,16 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         PAUSE => shared.register_hotkeys(),
         SHOW => shared.show_window(),
         TELL => shared.say(
-            &format!("{NAME} läuft weiter"),
-            "Ein Klick auf das Symbol im Infobereich zeigt die Szenen, ein Doppelklick öffnet das Fenster.",
+            &tf!("{NAME} läuft weiter", "{NAME} keeps running"),
+            t(
+                "Ein Klick auf das Symbol im Infobereich zeigt die Szenen, ein Doppelklick öffnet das Fenster.",
+                "A click on the icon in the system tray shows the scenes, a double-click opens the window.",
+            ),
             false,
         ),
         DONE => {
             if let Some(report) = shared.report().filter(|report| !report.problems.is_empty()) {
-                shared.say(&format!("Szene „{}“", report.scene), &report.problems.join("\n"), true);
+                shared.say(&tf!("Szene „{}“", "Scene “{}”", report.scene), &report.problems.join("\n"), true);
             }
             let mut data = shared.icon(NIF_TIP | NIF_SHOWTIP);
             data.szTip = wide(&shared.tip());

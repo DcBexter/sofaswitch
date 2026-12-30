@@ -6,6 +6,7 @@
 //! Profil.
 use super::output_of;
 use crate::scene::Device;
+use crate::text::tf;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,9 @@ struct Hidden {
 fn read(what: &str) -> Result<Vec<Value>, String> {
     let text = output_of("pactl", &["-f", "json", "list", what])?;
     let all: Result<Vec<Value>, _> = serde_json::from_str(&text);
-    all.map_err(|error| format!("Die Antwort von „pactl“ ist nicht zu lesen. ({error})"))
+    all.map_err(|error| {
+        tf!("Die Antwort von „pactl“ ist nicht zu lesen. ({error})", "The answer of “pactl” cannot be read. ({error})")
+    })
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {
@@ -101,7 +104,13 @@ pub fn current() -> Option<String> {
 
 /// Macht das Gerät zur Standardausgabe. Was gerade spielt, zieht mit um.
 pub fn make_current(device: &Device) -> Result<(), String> {
-    let failed = |error| format!("„{}“ ließ sich nicht als Ausgabe einstellen. ({error})", device.name);
+    let failed = |error| {
+        tf!(
+            "„{}“ ließ sich nicht als Ausgabe einstellen. ({error})",
+            "“{}” could not be set as the output. ({error})",
+            device.name
+        )
+    };
     let (_, hidden) = look().map_err(failed)?;
     if let Some(output) = hidden.iter().find(|output| output.device.id == device.id) {
         output_of("pactl", &["set-card-profile", &output.card, &output.profile]).map_err(failed)?;

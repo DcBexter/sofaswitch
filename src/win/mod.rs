@@ -10,11 +10,27 @@ pub mod sound;
 pub mod tray;
 
 use crate::scene::Limits;
+use crate::text::t;
 
-pub const START_WITH: &str = "Mit Windows starten";
-pub const NO_HOTKEY: &str = "Dieses Tastenkürzel benutzt schon eine andere Szene oder ein anderes Programm.";
+pub fn start_with() -> &'static str {
+    t("Mit Windows starten", "Start with Windows")
+}
+
+pub fn no_hotkey() -> &'static str {
+    t(
+        "Dieses Tastenkürzel benutzt schon eine andere Szene oder ein anderes Programm.",
+        "Another scene or another program already uses this hotkey.",
+    )
+}
+
 /// bei der Eingabe von Tasten auf dem Controller
-pub const BUTTONS_NOTE: Option<&str> = Some("Geht mit Controllern von Xbox und solchen, die sich so verhalten.");
+pub fn buttons_note() -> Option<&'static str> {
+    Some(t(
+        "Geht mit Controllern von Xbox und solchen, die sich so verhalten.",
+        "Works with Xbox controllers and those that behave like one.",
+    ))
+}
+
 /// für die Auswahl eines Programms
 pub const PROGRAMS: &[&str] = &["exe", "lnk", "bat", "cmd", "url"];
 

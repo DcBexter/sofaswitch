@@ -1,4 +1,5 @@
 //! Beim Anmelden starten: eine Datei im Ordner, den alle Desktops dafür lesen.
+use crate::text::{t, tf};
 use rust_bausteine::settings;
 use std::path::PathBuf;
 
@@ -45,15 +46,24 @@ pub fn is_on() -> bool {
 }
 
 pub fn set(on: bool) -> Result<(), String> {
-    let failed = |error: std::io::Error| format!("Der Start beim Anmelden ließ sich nicht ändern. ({error})");
-    let file = file().ok_or("Das Programm findet den Ordner für Einstellungen nicht.")?;
+    let failed = |error: std::io::Error| {
+        tf!(
+            "Der Start beim Anmelden ließ sich nicht ändern. ({error})",
+            "Starting at login could not be changed. ({error})"
+        )
+    };
+    let file = file().ok_or(t(
+        "Das Programm findet den Ordner für Einstellungen nicht.",
+        "The program cannot find the folder for settings.",
+    ))?;
     if !on {
         return match std::fs::remove_file(file) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(failed(error)),
             _ => Ok(()),
         };
     }
-    let text = wanted().ok_or("Das Programm findet seine eigene Datei nicht.")?;
+    let text =
+        wanted().ok_or(t("Das Programm findet seine eigene Datei nicht.", "The program cannot find its own file."))?;
     file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&file, text)).map_err(failed)
 }
 

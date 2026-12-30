@@ -1,6 +1,7 @@
 //! Was eine Szene ist und was davon in den Einstellungen steht. Kennt weder das System noch das Fenster.
 use crate::controller::Wanted;
 use crate::layout::{self, Monitor};
+use crate::text::t;
 use rust_bausteine::update;
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +43,12 @@ impl Hotkey {
 
     /// „Strg + Alt + P“; `key_name` nennt die Taste selbst.
     pub fn text(self, key_name: impl Fn(u16) -> String) -> String {
-        let held = [(self.ctrl, "Strg"), (self.alt, "Alt"), (self.shift, "Umschalt"), (self.win, "Win")];
+        let held = [
+            (self.ctrl, t("Strg", "Ctrl")),
+            (self.alt, "Alt"),
+            (self.shift, t("Umschalt", "Shift")),
+            (self.win, "Win"),
+        ];
         let mut parts: Vec<String> = held.iter().filter(|part| part.0).map(|part| part.1.to_owned()).collect();
         parts.push(key_name(self.key));
         parts.join(" + ")
@@ -112,9 +118,18 @@ impl Scene {
         (self.has_monitors() || self.sound.is_some()) && monitors && sound
     }
 
+    /// Schaltet sie einen Monitor ein, der gerade aus ist? Dann kommt vielleicht auch ihr Ton erst mit ihm.
+    pub fn turns_on(&self, now: &Now) -> bool {
+        let known = layout::devices(&now.monitors);
+        let wanted =
+            self.layout.iter().filter(|monitor| monitor.on).map(|monitor| &monitor.device).chain(&self.monitor);
+        let mut found = wanted.filter_map(|device| device.find(&known));
+        found.any(|device| now.monitors.iter().any(|monitor| monitor.device == *device && !monitor.on))
+    }
+
     /// „spiel“ für `C:\Spiele\spiel.exe`, eine Adresse bleibt ganz
     pub fn program_name(&self) -> &str {
-        if let Some((_, name)) = BIG_PICTURE.iter().find(|entry| entry.0 == self.program) {
+        if let Some((_, name)) = big_picture().iter().find(|entry| entry.0 == self.program) {
             return name;
         }
         if self.program.contains("://") {
@@ -126,10 +141,12 @@ impl Scene {
 }
 
 /// Der Sofamodus von Steam: Adresse und Beschriftung.
-pub const BIG_PICTURE: [(&str, &str); 2] = [
-    ("steam://open/bigpicture", "Steam Big Picture öffnen"),
-    ("steam://close/bigpicture", "Steam Big Picture schließen"),
-];
+pub fn big_picture() -> [(&'static str, &'static str); 2] {
+    [
+        ("steam://open/bigpicture", t("Steam Big Picture öffnen", "Open Steam Big Picture")),
+        ("steam://close/bigpicture", t("Steam Big Picture schließen", "Close Steam Big Picture")),
+    ]
+}
 
 /// Was gerade angeschlossen und eingestellt ist.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -171,6 +188,10 @@ pub struct Conf {
     pub scenes: Vec<Scene>,
     /// hat schon gesagt, dass es im Infobereich weiterläuft
     pub told_tray: bool,
+    /// „de“ oder „en“; leer heißt wie im System
+    pub language: String,
+    /// „light“ oder „dark“; leer heißt wie im System
+    pub theme: String,
     #[serde(flatten)]
     pub update: update::Settings,
 }
@@ -241,6 +262,20 @@ impl Area {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_tv_that_is_off_may_bring_its_sound() {
+        let monitor = |name: &str, on| Monitor {
+            device: Device { id: name.into(), name: name.into() },
+            on,
+            ..Default::default()
+        };
+        let now = Now { monitors: vec![monitor("PC", true), monitor("TV", false)], ..Default::default() };
+        let scene = |pc, tv| Scene { layout: vec![monitor("PC", pc), monitor("TV", tv)], ..Default::default() };
+        assert!(scene(false, true).turns_on(&now) && !scene(true, false).turns_on(&now));
+        let tv = Some(now.monitors[1].device.clone());
+        assert!(Scene { monitor: tv, ..Default::default() }.turns_on(&now) && !Scene::default().turns_on(&now));
+    }
+
     fn device(id: &str, name: &str) -> Device {
         Device { id: id.into(), name: name.into() }
     }
@@ -302,7 +337,7 @@ mod tests {
         assert_eq!(named(r"C:\Spiele\Mein Spiel.v2.exe"), "Mein Spiel.v2");
         assert_eq!(named("steam://rungameid/1"), "steam://rungameid/1");
         assert_eq!(named(""), "");
-        assert_eq!(named(BIG_PICTURE[0].0), "Steam Big Picture öffnen");
+        assert_eq!(named(big_picture()[0].0), "Steam Big Picture öffnen");
     }
 
     #[test]

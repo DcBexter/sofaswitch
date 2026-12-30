@@ -4,6 +4,7 @@
 //! ihrem Platz. Wer sie umschalten kann, hängt vom Desktop ab.
 use super::{Desktop, desktop, has_owner, is_wayland, kwin, mutter, x11};
 use crate::layout::{Monitor, is_same, park, shift};
+use crate::text::t;
 use std::time::{Duration, Instant};
 
 enum Way {
@@ -24,14 +25,16 @@ fn way() -> Way {
     }
 }
 
-const NONE: &str = "Dieser Desktop kennt keinen Hauptmonitor.";
+fn no_main() -> String {
+    t("Dieser Desktop kennt keinen Hauptmonitor.", "This desktop has no main display.").into()
+}
 
 pub fn monitors() -> Result<Vec<Monitor>, String> {
     let mut all = match way() {
         Way::Mutter(service) => mutter::monitors(service),
         Way::Kwin => kwin::monitors(),
         Way::X11 => x11::monitors(),
-        Way::None => Err(NONE.into()),
+        Way::None => Err(no_main()),
     }?;
     park(&mut all);
     Ok(all)
@@ -49,7 +52,7 @@ pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
         Way::Mutter(service) => mutter::apply(service, &wanted)?,
         Way::Kwin => kwin::apply(now, &wanted)?,
         Way::X11 => x11::apply(now, &wanted)?,
-        Way::None => return Err(NONE.into()),
+        Way::None => return Err(no_main()),
     }
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(10) {
@@ -65,7 +68,7 @@ pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
     if monitors().is_ok_and(|now| is_on(&now) == is_on(&wanted)) {
         return Ok(());
     }
-    Err("Der Desktop hat die Monitore nicht umgeschaltet.".into())
+    Err(t("Der Desktop hat die Monitore nicht umgeschaltet.", "The desktop did not switch the displays.").into())
 }
 
 pub fn main_monitor() -> Option<Monitor> {

@@ -20,17 +20,29 @@ mod portal;
 mod x11;
 
 use crate::scene::Limits;
+use crate::text::{t, tf};
 use gnome::Extension;
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 use zbus::blocking::{Connection, connection};
 
-pub const START_WITH: &str = "Beim Anmelden starten";
-pub const NO_HOTKEY: &str =
-    "Dieses Tastenkürzel geht gerade nicht: Ein anderes Programm benutzt es, oder der Desktop hat es nicht erlaubt.";
+pub fn start_with() -> &'static str {
+    t("Beim Anmelden starten", "Start at login")
+}
+
+pub fn no_hotkey() -> &'static str {
+    t(
+        "Dieses Tastenkürzel geht gerade nicht: Ein anderes Programm benutzt es, oder der Desktop hat es nicht erlaubt.",
+        "This hotkey does not work right now: Another program uses it, or the desktop did not allow it.",
+    )
+}
+
 /// bei der Eingabe von Tasten auf dem Controller
-pub const BUTTONS_NOTE: Option<&str> = None;
+pub fn buttons_note() -> Option<&'static str> {
+    None
+}
+
 /// für die Auswahl eines Programms
 pub const PROGRAMS: &[&str] = &["desktop", "sh", "AppImage"];
 
@@ -90,11 +102,18 @@ fn has_owner(name: &str) -> bool {
 fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
     let done = Command::new(program).args(args).env("LC_ALL", "C.UTF-8").output();
     let done = done.map_err(|error| match error.kind() {
-        std::io::ErrorKind::NotFound => format!("Das Programm „{program}“ fehlt, bitte installieren."),
-        _ => format!("„{program}“ ließ sich nicht starten. ({error})"),
+        std::io::ErrorKind::NotFound => tf!(
+            "Das Programm „{program}“ fehlt, bitte installieren.",
+            "The program “{program}” is missing, please install it."
+        ),
+        _ => tf!("„{program}“ ließ sich nicht starten. ({error})", "“{program}” could not be started. ({error})"),
     })?;
     if !done.status.success() {
-        return Err(format!("„{program}“ meldet: {}", String::from_utf8_lossy(&done.stderr).trim()));
+        return Err(tf!(
+            "„{program}“ meldet: {}",
+            "“{program}” reports: {}",
+            String::from_utf8_lossy(&done.stderr).trim()
+        ));
     }
     Ok(String::from_utf8_lossy(&done.stdout).into_owned())
 }
@@ -104,23 +123,38 @@ fn gnome_limits(limits: &mut Limits) {
     match extension {
         Extension::Running => return,
         Extension::AfterLogin => {
-            limits.notes.push("Nach dem nächsten Anmelden ziehen auch Fenster und Mauszeiger mit.");
+            limits.notes.push(t(
+                "Nach dem nächsten Anmelden ziehen auch Fenster und Mauszeiger mit.",
+                "After the next login, windows and the mouse pointer move along too.",
+            ));
         }
         Extension::Off => limits.fixes.push((
-            "Fenster und Mauszeiger ziehen in GNOME nur mit einer Erweiterung mit. Sie ist schon installiert.",
-            "Erweiterung einschalten",
+            t(
+                "Fenster und Mauszeiger ziehen in GNOME nur mit einer Erweiterung mit. Sie ist schon installiert.",
+                "On GNOME, windows and the mouse pointer only move along with an extension. It is already installed.",
+            ),
+            t("Erweiterung einschalten", "Turn on extension"),
             gnome::turn_on,
         )),
         Extension::Missing => {}
     }
     (limits.windows, limits.pointer) = if extension == Extension::Missing {
         (
-            Some("GNOME lässt unter Wayland kein Programm fremde Fenster verschieben."),
-            Some("GNOME lässt unter Wayland kein Programm den Mauszeiger bewegen."),
+            Some(t(
+                "GNOME lässt unter Wayland kein Programm fremde Fenster verschieben.",
+                "On Wayland, GNOME does not let any program move the windows of others.",
+            )),
+            Some(t(
+                "GNOME lässt unter Wayland kein Programm den Mauszeiger bewegen.",
+                "On Wayland, GNOME does not let any program move the mouse pointer.",
+            )),
         )
     } else {
-        const LATER: &str = "Das geht, sobald die Erweiterung für GNOME läuft.";
-        (Some(LATER), Some(LATER))
+        let later = t(
+            "Das geht, sobald die Erweiterung für GNOME läuft.",
+            "This works once the extension for GNOME is running.",
+        );
+        (Some(later), Some(later))
     };
 }
 
@@ -131,42 +165,63 @@ pub fn limits() -> Limits {
         match desktop() {
             Desktop::Kde if kwin::can_move_pointer() => {}
             Desktop::Kde => {
-                limits.pointer = Some("Den Mauszeiger darf in KDE Plasma nur das installierte Paket bewegen.");
+                limits.pointer = Some(t(
+                    "Den Mauszeiger darf in KDE Plasma nur das installierte Paket bewegen.",
+                    "On KDE Plasma, only the installed package may move the mouse pointer.",
+                ));
             }
             Desktop::Gnome => gnome_limits(&mut limits),
             _ => {
-                limits.windows = Some("Dieser Desktop lässt unter Wayland kein Programm fremde Fenster verschieben.");
-                limits.pointer = Some("Dieser Desktop lässt unter Wayland kein Programm den Mauszeiger bewegen.");
+                limits.windows = Some(t(
+                    "Dieser Desktop lässt unter Wayland kein Programm fremde Fenster verschieben.",
+                    "On Wayland, this desktop does not let any program move the windows of others.",
+                ));
+                limits.pointer = Some(t(
+                    "Dieser Desktop lässt unter Wayland kein Programm den Mauszeiger bewegen.",
+                    "On Wayland, this desktop does not let any program move the mouse pointer.",
+                ));
             }
         }
         if !portal::is_there() {
-            limits.notes.push(
+            limits.notes.push(t(
                 "Tastenkürzel vergibt hier nur der Desktop selbst: in seinen Einstellungen den Befehl \
-                 sofaswitch --scene \"Name der Szene\" eintragen.",
-            );
+                     sofaswitch --scene \"Name der Szene\" eintragen.",
+                "Only the desktop itself assigns hotkeys here: enter the command \
+                     sofaswitch --scene \"name of the scene\" in its settings.",
+            ));
         }
     }
     if !tray::is_visible() && desktop() == Desktop::Mate {
         const SETTING: [&str; 2] = ["org.mate.panel", "enable-sni-support"];
         if output_of("gsettings", &["get", SETTING[0], SETTING[1]]).is_ok_and(|on| on.trim() == "true") {
-            limits.notes.push("Das Symbol im Infobereich erscheint nach dem nächsten Anmelden.");
+            limits.notes.push(t(
+                "Das Symbol im Infobereich erscheint nach dem nächsten Anmelden.",
+                "The icon in the system tray appears after the next login.",
+            ));
         } else {
             limits.fixes.push((
-                "Das Symbol im Infobereich ist in MATE noch abgeschaltet.",
-                "Symbol einschalten",
+                t(
+                    "Das Symbol im Infobereich ist in MATE noch abgeschaltet.",
+                    "The icon in the system tray is still turned off in MATE.",
+                ),
+                t("Symbol einschalten", "Turn on icon"),
                 || output_of("gsettings", &["set", SETTING[0], SETTING[1], "true"]).map(|_| ()),
             ));
         }
     } else if !tray::is_visible() {
         limits.notes.push(match desktop() {
-            Desktop::Gnome => {
+            Desktop::Gnome => t(
                 "GNOME zeigt Symbole im Infobereich nur mit der Erweiterung „AppIndicator and KStatusNotifierItem \
-                 Support“. Ohne sie öffnet sich dieses Fenster wieder, wenn Sie SofaSwitch noch einmal starten."
-            }
-            _ => {
+                     Support“. Ohne sie öffnet sich dieses Fenster wieder, wenn Sie SofaSwitch noch einmal starten.",
+                "GNOME shows icons in the system tray only with the extension “AppIndicator and KStatusNotifierItem \
+                     Support”. Without it, this window opens again when you start SofaSwitch once more.",
+            ),
+            _ => t(
                 "Dieser Desktop zeigt keine Symbole im Infobereich. Dieses Fenster öffnet sich wieder, wenn Sie \
-                 SofaSwitch noch einmal starten."
-            }
+                     SofaSwitch noch einmal starten.",
+                "This desktop shows no icons in the system tray. This window opens again when you start SofaSwitch \
+                     once more.",
+            ),
         });
     }
     limits

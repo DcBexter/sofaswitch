@@ -2,6 +2,7 @@
 use super::bus;
 use crate::layout::Monitor;
 use crate::scene::{Area, Device};
+use crate::text::tf;
 use std::collections::HashMap;
 use zbus::blocking::Proxy;
 use zbus::zvariant::{OwnedValue, Value};
@@ -36,7 +37,9 @@ fn proxy(service: &Service) -> Result<Proxy<'static>, String> {
 
 fn state(service: &Service) -> Result<State, String> {
     let read = proxy(service)?.call("GetCurrentState", &());
-    read.map_err(|error| format!("Die Monitore ließen sich nicht abfragen. ({error})"))
+    read.map_err(|error| {
+        tf!("Die Monitore ließen sich nicht abfragen. ({error})", "The displays could not be read. ({error})")
+    })
 }
 
 fn is_set(props: &Props, name: &str) -> bool {
@@ -166,7 +169,12 @@ pub fn apply(service: &Service, wanted: &[Monitor]) -> Result<(), String> {
     }
     let wanted = (state.0, TEMPORARY, arranged(&state, wanted), props);
     let done: zbus::Result<()> = proxy(service)?.call("ApplyMonitorsConfig", &wanted);
-    done.map_err(|error| format!("Der Desktop hat die Anordnung der Monitore abgelehnt. ({error})"))
+    done.map_err(|error| {
+        tf!(
+            "Der Desktop hat die Anordnung der Monitore abgelehnt. ({error})",
+            "The desktop rejected the arrangement of the displays. ({error})"
+        )
+    })
 }
 
 #[cfg(test)]
