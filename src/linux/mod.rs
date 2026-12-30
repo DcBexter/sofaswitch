@@ -22,9 +22,11 @@ mod x11;
 use crate::scene::Limits;
 use crate::text::{t, tf};
 use gnome::Extension;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, connection};
 
 pub fn start_with() -> &'static str {
@@ -84,9 +86,11 @@ pub fn is_wayland() -> bool {
 fn bus() -> Result<&'static Connection, String> {
     static BUS: OnceLock<Result<Connection, String>> = OnceLock::new();
     let connect = || connection::Builder::session()?.method_timeout(Duration::from_secs(10)).build();
-    BUS.get_or_init(|| connect().map_err(|error| format!("Die Sitzung hat keinen D-Bus. ({error})")))
-        .as_ref()
-        .map_err(Clone::clone)
+    BUS.get_or_init(|| {
+        connect().map_err(|error| tf!("Die Sitzung hat keinen D-Bus. ({error})", "The session has no D-Bus. ({error})"))
+    })
+    .as_ref()
+    .map_err(Clone::clone)
 }
 
 fn has_owner(name: &str) -> bool {
@@ -97,25 +101,66 @@ fn has_owner(name: &str) -> bool {
     owned().unwrap_or(false)
 }
 
-/// Startet ein Hilfsprogramm und gibt zurück, was es schreibt. Mit fester Sprache, sonst sind seine Zahlen je nach
-/// Land andere.
+/// Startet ein Hilfsprogramm und gibt zurück, was es schreibt.
 fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
-    let done = Command::new(program).args(args).env("LC_ALL", "C.UTF-8").output();
-    let done = done.map_err(|error| match error.kind() {
+    output_within(Duration::from_secs(5), program, args)
+}
+
+/// Umschalten braucht länger als eine Auskunft: Mancher Fernseher muss dafür erst angehen.
+fn switch_with(program: &str, args: &[String]) -> Result<(), String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    output_within(Duration::from_secs(15), program, &args).map(|_| ())
+}
+
+/// Liest im Hintergrund, bis nichts mehr kommt.
+fn read_all(mut from: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (done, all) = channel();
+    std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = from.read_to_end(&mut text);
+        let _ = done.send(text);
+    });
+    all
+}
+
+/// Das Ende eines Programms mit allem, was es geschrieben hat. None, wenn es bis `until` nicht fertig ist.
+fn finished(child: &mut Child, until: Instant) -> Option<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    let left = || until.saturating_duration_since(Instant::now());
+    let (output, errors) = (read_all(child.stdout.take()?), read_all(child.stderr.take()?));
+    let (output, errors) = (output.recv_timeout(left()).ok()?, errors.recv_timeout(left()).ok()?);
+    // wer nichts mehr schreibt, ist so gut wie zu Ende
+    loop {
+        if let Some(status) = child.try_wait().ok()? {
+            return Some((status, output, errors));
+        }
+        if left().is_zero() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Mit fester Sprache, sonst sind die Zahlen je nach Land andere. Wer nach `longest` nicht fertig ist, wird beendet.
+fn output_within(longest: Duration, program: &str, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new(program);
+    command.args(args).env("LC_ALL", "C.UTF-8");
+    let child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+    let mut child = child.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => tf!(
             "Das Programm „{program}“ fehlt, bitte installieren.",
             "The program “{program}” is missing, please install it."
         ),
         _ => tf!("„{program}“ ließ sich nicht starten. ({error})", "“{program}” could not be started. ({error})"),
     })?;
-    if !done.status.success() {
-        return Err(tf!(
-            "„{program}“ meldet: {}",
-            "“{program}” reports: {}",
-            String::from_utf8_lossy(&done.stderr).trim()
-        ));
+    let Some((status, output, errors)) = finished(&mut child, Instant::now() + longest) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(tf!("„{program}“ antwortet nicht.", "“{program}” does not answer."));
+    };
+    if !status.success() {
+        return Err(tf!("„{program}“ meldet: {}", "“{program}” reports: {}", String::from_utf8_lossy(&errors).trim()));
     }
-    Ok(String::from_utf8_lossy(&done.stdout).into_owned())
+    Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
 fn gnome_limits(limits: &mut Limits) {
@@ -238,6 +283,27 @@ mod tests {
         assert_eq!(named("X-Cinnamon"), Desktop::Cinnamon);
         assert_eq!(named("MATE"), Desktop::Mate);
         assert_eq!((named("XFCE"), named("")), (Desktop::Other, Desktop::Other));
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_ended() {
+        let (started, longest) = (Instant::now(), Duration::from_millis(300));
+        let mark = format!("{}.25", 1000 + std::process::id());
+        assert!(output_within(longest, "sleep", &[&mark]).unwrap_err().contains("sleep"));
+        // eines, das seine Ausgabe schließt, und eines, dessen Kind sie offen hält
+        assert!(output_within(longest, "sh", &["-c", "exec >&- 2>&-; exec sleep 5"]).is_err());
+        assert!(output_within(longest, "sh", &["-c", "sleep 5 & echo da"]).is_err());
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        let all = std::fs::read_dir("/proc").unwrap().flatten();
+        let mut lines = all.filter_map(|process| std::fs::read_to_string(process.path().join("cmdline")).ok());
+        assert!(!lines.any(|line| line.contains(&mark)), "läuft noch");
+    }
+
+    #[test]
+    fn what_a_program_writes() {
+        // mehr, als in die Leitung zwischen beiden passt
+        assert_eq!(output_of("sh", &["-c", "yes | head -c 300000"]).unwrap().len(), 300_000);
+        assert!(output_of("sh", &["-c", "echo kaputt >&2; exit 3"]).unwrap_err().ends_with("kaputt"));
     }
 
     #[test]

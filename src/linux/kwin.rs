@@ -1,5 +1,5 @@
 //! KDE Plasma: die Monitore über `kscreen-doctor`, die Fenster unter Wayland über ein Skript für KWin.
-use super::{bus, edid, output_of};
+use super::{bus, edid, output_of, switch_with};
 use crate::layout::Monitor;
 use crate::scene::{Area, Device};
 use crate::text::{t, tf};
@@ -100,8 +100,7 @@ fn orders(now: &[Monitor], wanted: &[Monitor]) -> Vec<String> {
 }
 
 pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
-    let orders = orders(now, wanted);
-    output_of(DOCTOR, &orders.iter().map(String::as_str).collect::<Vec<_>>()).map(|_| ())
+    switch_with(DOCTOR, &orders(now, wanted))
 }
 
 /// Läuft in KWin. Plasma 5 nennt manches anders und zählt Monitore nur, deshalb zählt ihre Fläche.
@@ -134,9 +133,13 @@ if (workspace.windowList) {{
 /// Schickt alle Fenster eines Monitors auf einen anderen. KWin behält dabei Größe und Zustand.
 pub fn move_windows(from: Area, to: Area) -> Result<(), String> {
     const NAME: &str = "sofaswitch";
-    let folder = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, Into::into);
-    let file = folder.join(format!("sofaswitch-{}.js", std::process::id()));
-    std::fs::write(&file, script(from, to)).map_err(|error| error.to_string())?;
+    let failed = |error: String| {
+        tf!("Die Fenster ließen sich nicht verschieben. ({error})", "The windows could not be moved. ({error})")
+    };
+    // Aus XDG_RUNTIME_DIR, dem Ordner der Sitzung
+    let folder = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| failed("XDG_RUNTIME_DIR".into()))?;
+    let file = std::path::Path::new(&folder).join(format!("sofaswitch-{}.js", std::process::id()));
+    std::fs::write(&file, script(from, to)).map_err(|error| failed(error.to_string()))?;
     let run = || -> zbus::Result<()> {
         let bus = bus().map_err(zbus::Error::Failure)?;
         let scripting = Proxy::new(bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting")?;
@@ -153,9 +156,7 @@ pub fn move_windows(from: Area, to: Area) -> Result<(), String> {
     };
     let done = run();
     let _ = std::fs::remove_file(&file);
-    done.map_err(|error| {
-        tf!("Die Fenster ließen sich nicht verschieben. ({error})", "The windows could not be moved. ({error})")
-    })
+    done.map_err(|error| failed(error.to_string()))
 }
 
 /// Nimmt die Antworten des Desktops entgegen, auf die es hier nicht ankommt.
@@ -192,7 +193,10 @@ pub fn can_move_pointer() -> bool {
 
 pub fn move_pointer((x, y): (i32, i32)) {
     if let Some((_connection, mut queue, pointer)) = pointer() {
-        pointer.authenticate("SofaSwitch".into(), "Mauszeiger auf den neuen Hauptmonitor setzen".into());
+        pointer.authenticate(
+            "SofaSwitch".into(),
+            t("Mauszeiger auf den neuen Hauptmonitor setzen", "Move the mouse pointer to the new main display").into(),
+        );
         pointer.pointer_motion_absolute(x.into(), y.into());
         // wartet, bis KWin damit fertig ist
         let _ = queue.roundtrip(&mut Ignore);

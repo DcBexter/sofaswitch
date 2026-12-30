@@ -2,6 +2,7 @@
 //! kommt mit dem Paket. Einschalten muss sie, wer sie haben will.
 use super::{bus, has_owner, output_of};
 use crate::scene::Area;
+use crate::text::t;
 use std::path::Path;
 use std::sync::OnceLock;
 use zbus::blocking::Proxy;
@@ -85,7 +86,7 @@ pub fn move_windows(from: Area, to: Area) -> Result<(), String> {
 
 pub fn move_pointer(to: (i32, i32)) {
     if let Err(error) = call("MovePointer", &to) {
-        eprintln!("Mauszeiger: {error}");
+        eprintln!("{}: {error}", t("Mauszeiger", "Mouse pointer"));
     }
 }
 

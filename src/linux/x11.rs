@@ -1,8 +1,8 @@
 //! Monitore, Fenster und Mauszeiger unter X11, für alle Desktops gleich.
-use super::{edid, output_of};
+use super::{edid, switch_with};
 use crate::layout::Monitor;
 use crate::scene::{Area, Device};
-use crate::text::tf;
+use crate::text::{t, tf};
 use std::error::Error;
 use std::sync::{Mutex, OnceLock};
 use x11rb::connection::Connection;
@@ -160,7 +160,7 @@ impl X11 {
                 return Ok(x.randr_set_output_primary(self.root, output)?.check()?);
             }
         }
-        Err("nicht mehr da".into())
+        Err(t("nicht mehr da", "no longer there").into())
     }
 
     fn property(&self, window: Id, name: Atom) -> Result<GetPropertyReply> {
@@ -363,7 +363,7 @@ pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> std::result::Result<(), Str
             )
         });
     }
-    output_of("xrandr", &orders(now, wanted).iter().map(String::as_str).collect::<Vec<_>>()).map(|_| ())
+    switch_with("xrandr", &orders(now, wanted))
 }
 
 /// Alle Fenster mit ihrem Platz, vor dem Wechsel zu fragen.
