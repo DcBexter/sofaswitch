@@ -78,6 +78,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Lizenztexte der Bibliotheken sammeln
         run: python .gemeinsam/ablauf/lizenzen.py target/LIZENZEN.txt SofaSwitch
+      # Inno Setup 6.7.1 statt 7.1.1: Das bringt der Runner mit, und basis.iss gilt für alle Programme, also erst dort umstellen.
       - name: Installer bauen
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" packaging\windows.iss
