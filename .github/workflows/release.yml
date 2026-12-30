@@ -40,7 +40,7 @@ jobs:
 
   version:
     needs: platzhalter
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@75ff936fff66567669bc11259a80212468108322 # v0.5.3
     with:
       veroeffentlichen: ${{ inputs.veroeffentlichen }}
 
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: 4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+          ref: 75ff936fff66567669bc11259a80212468108322 # v0.5.3
           path: .gemeinsam
           persist-credentials: false
       # Kein Zwischenspeicher: Was veröffentlicht wird, entsteht nur aus diesem Commit. Das dauert 2 bis 4 Minuten länger.
@@ -121,7 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: 4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+          ref: 75ff936fff66567669bc11259a80212468108322 # v0.5.3
           path: .gemeinsam
           persist-credentials: false
       # ohne Zwischenspeicher, wie unter Windows
@@ -182,7 +182,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: 4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+          ref: 75ff936fff66567669bc11259a80212468108322 # v0.5.3
           path: .gemeinsam
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -206,7 +206,7 @@ jobs:
       contents: write
       id-token: write # unterschreiben, woher jede Datei stammt
       attestations: write # und diesen Nachweis ablegen
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@75ff936fff66567669bc11259a80212468108322 # v0.5.3
     with:
       name: SofaSwitch
       tag: ${{ needs.version.outputs.tag }}
@@ -216,6 +216,6 @@ jobs:
     needs: [version, release]
     permissions:
       contents: write
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@75ff936fff66567669bc11259a80212468108322 # v0.5.3
     with:
       tag: ${{ needs.version.outputs.tag }}

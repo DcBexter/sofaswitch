@@ -28,6 +28,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: DcBexter/rust-bausteine/ablauf/pruefen@4607e8d26cde375a2a4986d79f8d43dc21c7cef6 # v0.5.2
+      - uses: DcBexter/rust-bausteine/ablauf/pruefen@75ff936fff66567669bc11259a80212468108322 # v0.5.3
       # Verweise in der Doku, die ins Leere gehen
       - run: cargo rustdoc --locked -- -D warnings
