@@ -46,7 +46,7 @@ pub fn built_in() -> String {
 }
 
 /// Szenen behalten den Namen in der Sprache, in der sie entstanden.
-fn is_same_name(one: &str, other: &str) -> bool {
+pub fn is_same_name(one: &str, other: &str) -> bool {
     let is_built_in = |name| name == BUILT_IN.0 || name == BUILT_IN.1;
     one == other || is_built_in(one) && is_built_in(other)
 }
@@ -335,6 +335,25 @@ pub(crate) mod tests {
         // beide neu: lieber keiner als der falsche
         let both = [twin("C", 0), twin("D", 1920), tv.clone()];
         assert_eq!(ids(&plan(&both, &scene([a, off(&b), tv])).unwrap()), ["C", "D", "TV"]);
+    }
+
+    /// Die Szene entstand auf Deutsch, jetzt ist das Programm auf Englisch und die Kennung auch eine andere.
+    #[test]
+    fn the_built_in_display_is_found_in_every_language() {
+        let screen = |id: &str, name: &str| Monitor {
+            device: Device { id: id.into(), name: name.into() },
+            main: true,
+            ..monitor(id, 0, 0, 1920, 1080)
+        };
+        let now = [screen("new", BUILT_IN.1), Monitor { main: false, ..monitor("TV", 1920, 0, 1920, 1080) }];
+        let old = screen("old", BUILT_IN.0);
+        for scene in [
+            Scene { layout: vec![old.clone()], ..Default::default() },
+            Scene { monitor: Some(old.device), ..Default::default() },
+        ] {
+            assert!(plan(&now, &scene).is_some_and(|plan| plan.missing.is_empty()), "{scene:?}");
+        }
+        assert!(!is_same_name("TV", BUILT_IN.0) && !is_same_name(BUILT_IN.1, "TV") && !is_same_name("TV", "LG"));
     }
 
     /// von Hand beschädigte Einstellungen

@@ -17,7 +17,7 @@ impl Device {
     /// Dann zählt der Name, aber nur, wenn ihn genau eines trägt.
     pub fn find<'a>(&self, all: &'a [Device]) -> Option<&'a Device> {
         all.iter().find(|device| device.id == self.id).or_else(|| {
-            let mut same = all.iter().filter(|device| device.name == self.name);
+            let mut same = all.iter().filter(|device| layout::is_same_name(&device.name, &self.name));
             same.next().filter(|_| same.next().is_none())
         })
     }
