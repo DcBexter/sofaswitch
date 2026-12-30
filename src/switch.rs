@@ -29,6 +29,14 @@ pub struct Haste {
     pub only_sound: AtomicBool,
 }
 
+impl Haste {
+    /// So lange darf ein Tongerät noch auf sich warten lassen.
+    fn sound_comes(&self) -> Duration {
+        let is_replaced = self.only_sound.load(Relaxed) && self.next.load(Relaxed);
+        if is_replaced { Duration::ZERO } else { SOUND_COMES }
+    }
+}
+
 /// Was ein Wechsel ergeben hat.
 pub struct Outcome {
     pub problems: Vec<String>,
@@ -119,7 +127,7 @@ fn change(
     };
     let steady = if change.is_new { STEADY } else { Duration::ZERO };
     haste.only_sound.store(!change.is_new, Relaxed);
-    let longest = || if !change.is_new && haste.next.load(Relaxed) { Duration::ZERO } else { SOUND_COMES };
+    let longest = || haste.sound_comes();
     let goes_on = AtomicBool::new(true);
     // Der Ton zieht um, während die Frage noch offen ist: Bis zur Antwort käme er sonst aus dem falschen Raum.
     let (sound, is_seen, lasting) = std::thread::scope(|threads| {
