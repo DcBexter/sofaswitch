@@ -4,6 +4,8 @@ use crate::layout::Monitor;
 use crate::scene::{Area, Device};
 use crate::text::{t, tf};
 use serde_json::Value;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
@@ -130,15 +132,19 @@ if (workspace.windowList) {{
     )
 }
 
+/// Aus `XDG_RUNTIME_DIR`, dem Ordner der Sitzung
+fn private_folder(named: Option<OsString>) -> Option<PathBuf> {
+    named.map(PathBuf::from).filter(|folder| folder.is_absolute())
+}
+
 /// Schickt alle Fenster eines Monitors auf einen anderen. KWin behält dabei Größe und Zustand.
 pub fn move_windows(from: Area, to: Area) -> Result<(), String> {
     const NAME: &str = "sofaswitch";
     let failed = |error: String| {
         tf!("Die Fenster ließen sich nicht verschieben. ({error})", "The windows could not be moved. ({error})")
     };
-    // Aus XDG_RUNTIME_DIR, dem Ordner der Sitzung
-    let folder = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| failed("XDG_RUNTIME_DIR".into()))?;
-    let file = std::path::Path::new(&folder).join(format!("sofaswitch-{}.js", std::process::id()));
+    let folder = private_folder(std::env::var_os("XDG_RUNTIME_DIR")).ok_or_else(|| failed("XDG_RUNTIME_DIR".into()))?;
+    let file = folder.join(format!("sofaswitch-{}.js", std::process::id()));
     std::fs::write(&file, script(from, to)).map_err(|error| failed(error.to_string()))?;
     let run = || -> zbus::Result<()> {
         let bus = bus().map_err(zbus::Error::Failure)?;
@@ -206,6 +212,15 @@ pub fn move_pointer((x, y): (i32, i32)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nur ein vollständiger Pfad zählt.
+    #[test]
+    fn only_a_whole_path_is_a_private_folder() {
+        assert_eq!(private_folder(Some("/run/user/1000".into())), Some("/run/user/1000".into()));
+        for none in [None, Some("".into()), Some("run".into())] {
+            assert_eq!(private_folder(none), None);
+        }
+    }
 
     #[test]
     fn the_first_in_rank_is_the_main_monitor() {
