@@ -9,7 +9,7 @@
 //! - `--screenshot bild.png` speichert ein Bild des Fensters mit erfundenen Geräten und beendet das Programm, mit
 //!   `--dialog` eines vom Dialog einer Szene, mit `--settings` eines der Einstellungen, mit `--language en` auf Englisch
 //!
-//! Aussehen, Einstellungen und Updates kommen aus https://github.com/DcBexter/rust-bausteine.
+//! Aussehen, Einstellungen und Updates kommen aus <https://github.com/DcBexter/rust-bausteine>.
 mod arrange;
 mod controller;
 mod former;
