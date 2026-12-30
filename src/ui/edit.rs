@@ -201,6 +201,18 @@ fn hotkey_row(ui: &mut egui::Ui, scene: &mut Scene, others: &[Scene]) -> bool {
             ),
         );
     }
+    #[cfg(windows)]
+    if let Some(sign) = scene.hotkey.and_then(keys::typed) {
+        hint(
+            ui,
+            &tf!(
+                "Mit denselben Tasten schreibt man „{sign}“, denn AltGr ist für Windows Strg + Alt. Das geht dann in \
+                    keinem Programm mehr.",
+                "The same keys type “{sign}”, because to Windows AltGr is Ctrl + Alt. That will no longer work in any \
+                    program."
+            ),
+        );
+    }
     if let Some(other) = others.iter().find(|other| other.hotkey.is_some() && other.hotkey == scene.hotkey) {
         hint(
             ui,

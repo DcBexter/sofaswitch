@@ -650,6 +650,20 @@ fn a_button_in_the_footer_does_not_stop_the_window() {
     assert!(!window.get_by_label("Einschalten").accesskit_node().is_disabled());
 }
 
+/// Ob Q mit AltGr etwas schreibt, hängt von der Tastatur ab. Auf einer deutschen ist es das „@“.
+#[cfg(windows)]
+#[test]
+fn a_hotkey_that_types_something_warns() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let hotkey = Hotkey { ctrl: true, alt: true, key: b'Q'.into(), ..Default::default() };
+    window.state().shared.conf().scenes[1].hotkey = Some(hotkey);
+    edit(&mut window, 1);
+    let sign = crate::system::keys::typed(hotkey);
+    assert_eq!(says(&window, "AltGr"), sign.is_some());
+    assert!(sign.is_none_or(|sign| says(&window, &format!("schreibt man „{sign}“"))));
+}
+
 #[test]
 fn a_scene_whose_hotkey_does_not_work_says_so() {
     let _one = alone();
