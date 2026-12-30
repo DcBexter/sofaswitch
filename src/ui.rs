@@ -5,33 +5,40 @@ mod enter;
 mod list;
 mod settings;
 mod shot;
+#[cfg(test)]
+mod tests;
+mod watch;
 
 use crate::scene::{Limits, Now, Scene};
 use crate::shared::{Report, Shared};
-use crate::system::{self, autostart};
 use crate::text::{t, tf};
-use crate::{NAME, PROGRAM, messages, switch};
+use crate::{NAME, PROGRAM, messages};
 use edit::Draft;
 use eframe::egui;
-use rust_bausteine::look::{self, icon};
+use rust_bausteine::look::{self, icon, step};
 use rust_bausteine::update::{Event, Updater};
 use shot::Shot;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::{Duration, Instant};
-
-/// So oft sieht das Fenster nach, was angeschlossen und eingestellt ist.
-const LOOK_AGAIN: Duration = Duration::from_secs(2);
+use std::time::Duration;
+use watch::{Seen, Watch};
 
 pub struct App {
     shared: &'static Shared,
     updater: Updater,
     logo: egui::TextureHandle,
+    /// fehlt nur, wenn erfundene Geräte zu sehen sind
+    watch: Option<Watch>,
     now: Now,
-    looked: Instant,
+    /// `now` stammt schon vom Rechner. Bis dahin fehlt nichts, es ist nur noch nicht bekannt.
+    is_known: bool,
+    /// Name der Szene, zu der es gerade geht
+    switching: Option<String>,
     limits: Limits,
     autostart: bool,
     draft: Option<Draft>,
+    /// Dabei gingen Eingaben verloren, deshalb kommt erst eine Frage.
+    leaving: Option<Leaving>,
     /// Gerade wird ein Tastenkürzel eingegeben, dies ist bisher gedrückt.
     keys: Option<crate::scene::Hotkey>,
     /// Gerade werden Tasten auf dem Controller festgelegt, dies war bisher zusammen gedrückt.
@@ -49,51 +56,74 @@ pub struct App {
     shot: Option<Shot>,
 }
 
+/// Was jemand gerade schließt.
+#[derive(Clone, Copy, PartialEq)]
+enum Leaving {
+    Dialog,
+    Window,
+}
+
+/// Bestellt ein Bild des Fensters mit erfundenen Geräten.
+pub struct Picture {
+    pub path: PathBuf,
+    pub now: Now,
+    /// mit dem Dialog einer Szene
+    pub dialog: bool,
+    /// mit den Einstellungen
+    pub settings: bool,
+}
+
 impl App {
     pub fn new(
         ctx: &egui::Context,
         shared: &'static Shared,
         icon: &egui::IconData,
         note: Option<String>,
-        shot: Option<(PathBuf, Now)>,
+        picture: Option<Picture>,
     ) -> Self {
         look::set_up(ctx, look::Density::Normal);
         set_theme(ctx, &shared.conf().theme);
         let logo = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
         let mut updater = Updater::new(PROGRAM);
         // bei einer Meldung ohne start: Vielleicht ist die Suche nach Updates in der Datei abgeschaltet
-        if shot.is_none() && note.is_none() {
+        if picture.is_none() && note.is_none() {
             updater.start(ctx, &shared.conf().update);
         }
         // was vor dem Öffnen war, stand schon im Infobereich
         shared.take_report();
         shared.window_is(ctx);
-        // für das zweite Bild der README
-        let is_dialog = shot.is_some() && std::env::args().any(|arg| arg == "--dialog");
-        let scene = shared.conf().scenes.last().filter(|_| is_dialog).cloned();
-        let (shot, now) = match shot {
-            Some((path, now)) => (Some(Shot { path, frames: 0, started: Instant::now() }), now),
-            None => (None, switch::now()),
-        };
-        Self {
+        let watch = picture.is_none().then(|| Watch::start(ctx, watch::look));
+        let first = watch.as_ref().and_then(Watch::first);
+        let mut app = Self {
             shared,
             updater,
             logo: ctx.load_texture("logo", logo, egui::TextureOptions::LINEAR),
-            now,
-            looked: Instant::now(),
-            limits: if shot.is_none() { system::limits() } else { Limits::default() },
-            autostart: shot.is_none() && autostart::is_on(),
-            draft: scene.map(|scene| Draft { index: Some(0), scene }),
+            watch,
+            now: Now::default(),
+            is_known: false,
+            switching: None,
+            limits: Limits::default(),
+            autostart: false,
+            draft: None,
+            leaving: None,
             keys: None,
             buttons: None,
             chosen: 0,
             delete: None,
-            is_setting: shot.is_some() && std::env::args().any(|arg| arg == "--settings"),
+            is_setting: false,
             report: None,
-            only_to_ask: shared.is_asking(),
+            // ein Wechsel, der noch läuft, zählt nicht: Dann hat jemand das Fenster selbst geöffnet
+            only_to_ask: shared.question().is_some() || shared.choice().is_some(),
             note,
-            shot,
+            shot: None,
+        };
+        if let Some(seen) = first {
+            app.show_seen(seen);
         }
+        if let Some(picture) = picture {
+            app.pose(picture);
+        }
+        app
     }
 
     /// Die neue Version läuft schon und wartet darauf, dass diese endet.
@@ -112,21 +142,38 @@ impl App {
         self.shared.reload();
     }
 
+    fn show_seen(&mut self, seen: Seen) {
+        Seen { now: self.now, limits: self.limits, autostart: self.autostart } = seen;
+        self.is_known = true;
+    }
+
     fn look_again(&mut self, ctx: &egui::Context) {
-        if self.shot.is_some() {
-            return;
-        }
+        let Some(watch) = &mut self.watch else { return };
         if let Some(report) = self.shared.take_report() {
             self.report = Some(report);
-            self.looked -= LOOK_AGAIN;
+            watch.look_now();
         }
-        if self.looked.elapsed() >= LOOK_AGAIN {
-            self.now = switch::now();
-            self.limits = system::limits();
-            self.autostart = autostart::is_on();
-            self.looked = Instant::now();
+        self.switching = self.shared.switching();
+        if let Some(seen) = watch.take() {
+            self.show_seen(seen);
         }
         ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    fn look_now(&mut self) {
+        if let Some(watch) = &mut self.watch {
+            watch.look_now();
+        }
+    }
+
+    /// Das Fenster geht zu. Mit offenem Dialog erst nach einer Frage, außer eine neue Version wartet schon.
+    fn hold_window(&mut self, ctx: &egui::Context) {
+        let is_closing = ctx.input(|input| input.viewport().close_requested()) && !self.is_replaced();
+        if is_closing && self.draft.as_ref().is_some_and(Draft::is_changed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.stop_entering();
+            self.leaving = Some(Leaving::Window);
+        }
     }
 
     fn menu(&mut self, ui: &mut egui::Ui) {
@@ -151,10 +198,17 @@ impl App {
     }
 
     fn footer(&mut self, ui: &mut egui::Ui) {
-        ui.weak(t(
-            "Das Programm läuft im Infobereich weiter, wenn dieses Fenster zu ist.",
-            "The program keeps running in the system tray when this window is closed.",
-        ));
+        ui.weak(if self.limits.no_icon {
+            t(
+                "Das Programm läuft weiter, wenn dieses Fenster zu ist.",
+                "The program keeps running when this window is closed.",
+            )
+        } else {
+            t(
+                "Das Programm läuft im Infobereich weiter, wenn dieses Fenster zu ist.",
+                "The program keeps running in the system tray when this window is closed.",
+            )
+        });
         for note in &self.limits.notes {
             ui.weak(*note);
         }
@@ -163,7 +217,7 @@ impl App {
                 ui.weak(text);
                 if look::button(ui, button).clicked() {
                     self.note = run().err();
-                    self.looked -= LOOK_AGAIN;
+                    self.look_now();
                 }
             });
         }
@@ -171,14 +225,12 @@ impl App {
 
     fn show_note(&mut self, ctx: &egui::Context) {
         let Some(note) = &self.note else { return };
-        let answer = look::dialog(ctx, t("Einstellungen", "Settings"), 420.0, |ui| {
+        // Ein eigener Titel: Zwei Dialoge mit demselben hielte egui für einen, und dahinter können die Einstellungen offen sein.
+        let answer = look::dialog(ctx, t("Hinweis", "Note"), 420.0, |ui| {
             ui.label(note);
             look::buttons(ui, |ui| look::main_button(ui, "OK").clicked())
         });
-        // verbraucht, sonst schließt Enter auch das Fenster dahinter
-        let enter =
-            answer.is_top_modal && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-        if answer.inner || enter || answer.should_close() {
+        if answer.inner || answer.should_close() {
             self.note = None;
         }
     }
@@ -207,14 +259,14 @@ impl eframe::App for App {
         self.look_again(&ctx);
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         egui::Panel::bottom("footer").show(ui, |ui| self.footer(ui));
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.scenes(ui));
-        });
+        egui::CentralPanel::default().show(ui, |ui| self.scenes(ui));
+        self.hold_window(&ctx);
         self.edit(&ctx);
         let is_asking = self.shared.question().is_some() || self.shared.choice().is_some();
         self.shared.listen(is_asking || self.buttons.is_some(), self.draft.is_some());
         self.enter_keys(&ctx);
         self.enter_buttons(&ctx);
+        self.ask_discard(&ctx);
         self.ask_delete(&ctx);
         self.settings(&ctx);
         self.show_note(&ctx);
@@ -234,8 +286,73 @@ fn set_theme(ctx: &egui::Context, wanted: &str) {
     });
 }
 
-fn warning(ui: &mut egui::Ui, text: &str) {
-    ui.colored_label(look::pal(ui).warn, format!("{} {text}", icon::WARNING));
+fn warning(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let shown = egui::RichText::new(format!("{} {text}", icon::WARNING)).color(look::pal(ui).warn);
+    named(ui.add(egui::Label::new(shown).wrap()), &tf!("Warnung: {text}", "Warning: {text}"))
+}
+
+/// Ein Text mit einem Symbol darin: Vorgelesen wird `name`, das Symbol selbst hat keinen.
+fn named(text: egui::Response, name: &str) -> egui::Response {
+    text.ctx.accesskit_node_builder(text.id, |node| node.set_value(name));
+    text
+}
+
+/// In `look::row` liefe ein langer Text sonst aus dem Fenster.
+pub fn wrapped_checkbox(ui: &mut egui::Ui, chosen: &mut bool, text: &str) -> egui::Response {
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+    ui.checkbox(chosen, text)
+}
+
+/// Links Text, der umbricht, rechts die Knöpfe, zusammen `width` breit. Sie stehen im Code von links nach rechts, und
+/// so geht auch Tab durch sie.
+fn beside<R>(
+    ui: &mut egui::Ui,
+    width: f32,
+    text: impl FnOnce(&mut egui::Ui),
+    buttons: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    ui.horizontal(|ui| {
+        let size = egui::vec2(ui.available_width() - width - step::L, look::sizes(ui.ctx()).height);
+        let line = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+        ui.allocate_ui_with_layout(size, line, text);
+        let gap = ui.available_width() - width;
+        ui.add_space(gap);
+        buttons(ui)
+    })
+    .inner
+}
+
+/// So breit wird `look::button`.
+fn button_width(ui: &egui::Ui, text: &str) -> f32 {
+    let sizes = look::sizes(ui.ctx());
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(text.into(), font, egui::Color32::PLACEHOLDER).size().x;
+    (text + 2.0 * sizes.inside).max(sizes.button)
+}
+
+/// Der Balken zum Rollen ist sonst erst mit der Maus darauf zu sehen, und niemand ahnt, dass es weitergeht.
+fn visible_bar(ui: &mut egui::Ui) {
+    let bar = egui::style::ScrollStyle::floating();
+    ui.spacing_mut().scroll = egui::style::ScrollStyle {
+        bar_width: step::S,
+        floating_width: step::S,
+        floating_allocated_width: step::M,
+        dormant_handle_opacity: 0.6,
+        active_handle_opacity: 0.6,
+        ..bar
+    };
+}
+
+/// Was in einem Dialog höher werden kann als das Fenster. Titel und Knöpfe bleiben stehen, dazu `lines` weitere Zeilen.
+fn scrolled<R>(ui: &mut egui::Ui, lines: f32, content: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let sizes = look::sizes(ui.ctx());
+    let line = sizes.height + sizes.between.y;
+    let room = ui.ctx().content_rect().height() - 4.0 * step::XL - 2.0 * sizes.height - lines * line;
+    ui.scope(|ui| {
+        visible_bar(ui);
+        egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(room).show(ui, content).inner
+    })
+    .inner
 }
 
 /// „An: Fernseher. Aus: Monitor, Zweiter Monitor.“

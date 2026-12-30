@@ -1,16 +1,25 @@
 //! Ein Bild des Fensters für die README, mit erfundenen Geräten.
-use super::App;
+use super::{App, Draft, Picture};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub struct Shot {
-    pub path: PathBuf,
-    pub frames: u32,
-    pub started: Instant,
+    path: PathBuf,
+    frames: u32,
+    started: Instant,
 }
 
 impl App {
+    pub(super) fn pose(&mut self, picture: Picture) {
+        self.now = picture.now;
+        self.is_known = true;
+        self.is_setting = picture.settings;
+        let scene = self.shared.conf().scenes.last().filter(|_| picture.dialog).cloned();
+        self.draft = scene.map(|scene| Draft::new(Some(0), scene));
+        self.shot = Some(Shot { path: picture.path, frames: 0, started: Instant::now() });
+    }
+
     pub(super) fn screenshot(&mut self, ctx: &egui::Context) {
         let Some(shot) = &mut self.shot else { return };
         shot.frames += 1;

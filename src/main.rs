@@ -108,7 +108,8 @@ fn main() -> ExitCode {
     let (open, wanted) = channel();
     if let Some(path) = shot {
         let (conf, now) = example();
-        show(Shared::new(file, conf, open), None, Some((path, now)));
+        let picture = ui::Picture { path, now, dialog: has("--dialog"), settings: has("--settings") };
+        show(Shared::new(file, conf, open), None, Some(picture));
         return ExitCode::SUCCESS;
     }
     let (conf, mut note) = match settings::load::<Conf>(&file) {
@@ -134,10 +135,9 @@ fn main() -> ExitCode {
 }
 
 /// Öffnet das Fenster und kehrt zurück, wenn es zu ist.
-fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, Now)>) {
+fn show(shared: &'static Shared, note: Option<String>, picture: Option<ui::Picture>) {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png")).expect("icon.png");
     let viewport = egui::ViewportBuilder::default()
-        // so hoch, dass der Dialog einer Szene ganz zu sehen ist
         .with_inner_size([760.0, 720.0])
         .with_min_inner_size([560.0, 480.0])
         .with_icon(icon.clone())
@@ -148,7 +148,7 @@ fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, No
     let run = rust_bausteine::window::run(
         NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, shared, &icon, note, shot)))),
+        Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, shared, &icon, note, picture)))),
     );
     shared.is_open.store(false, Relaxed);
     shared.updating.store(false, Relaxed);

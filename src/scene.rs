@@ -41,6 +41,13 @@ impl Hotkey {
         self.ctrl || self.alt || self.win || matches!(self.key, 0x70..=0x87 | 0xA6..=0xB7)
     }
 
+    /// Damit bedient man fast jedes Programm: Strg + C, Alt + F4. Systemweit vergeben, geht es dort nicht mehr.
+    pub fn is_everyday(self) -> bool {
+        const F4: u16 = 0x73;
+        let is_f_key = matches!(self.key, 0x70..=0x87);
+        !self.win && self.ctrl != self.alt && (!is_f_key || self.key == F4)
+    }
+
     /// „Strg + Alt + P“; `key_name` nennt die Taste selbst.
     pub fn text(self, key_name: impl Fn(u16) -> String) -> String {
         let held = [
@@ -118,6 +125,11 @@ impl Scene {
         (self.has_monitors() || self.sound.is_some()) && monitors && sound
     }
 
+    /// Tut sie überhaupt etwas?
+    pub fn does_something(&self) -> bool {
+        self.has_monitors() || self.sound.is_some() || !self.program.trim().is_empty()
+    }
+
     /// Schaltet sie einen Monitor ein, der gerade aus ist? Dann kommt vielleicht auch ihr Ton erst mit ihm.
     pub fn turns_on(&self, now: &Now) -> bool {
         let known = layout::devices(&now.monitors);
@@ -175,6 +187,8 @@ pub struct Limits {
     pub windows: Option<&'static str>,
     /// Mauszeiger mitnehmen
     pub pointer: Option<&'static str>,
+    /// Der Desktop zeigt gerade kein Symbol im Infobereich.
+    pub no_icon: bool,
     /// was jemand sonst wissen sollte
     pub notes: Vec<&'static str>,
     /// was sich mit einem Klick ändern lässt
@@ -323,6 +337,17 @@ mod tests {
         assert!(!Hotkey { shift: true, ..letter }.is_usable());
         assert!(Hotkey { alt: true, ..letter }.is_usable());
         assert!(Hotkey { key: 0x77, ..Default::default() }.is_usable());
+    }
+
+    #[test]
+    fn hotkeys_other_programs_live_on() {
+        let with = |ctrl, alt, shift, key| Hotkey { ctrl, alt, shift, key, ..Default::default() }.is_everyday();
+        // Strg + C, Strg + Umschalt + T, Alt + F4, Alt + Tab
+        assert!(with(true, false, false, 0x43) && with(true, false, true, 0x54));
+        assert!(with(false, true, false, 0x73) && with(false, true, false, 0x09));
+        // Strg + Alt + S, Strg + F9, F8
+        assert!(!with(true, true, false, 0x53) && !with(true, false, false, 0x78) && !with(false, false, false, 0x77));
+        assert!(!Hotkey { win: true, ctrl: true, key: 0x43, ..Default::default() }.is_everyday());
     }
 
     #[test]
