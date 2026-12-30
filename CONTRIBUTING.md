@@ -9,7 +9,7 @@ cargo fmt
 cargo clippy --all-targets -- -D warnings
 ```
 
-Für Bilder der Oberfläche: `szenenwechsel --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene. Beide zeigen erfundene Geräte.
+Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene. Beide zeigen erfundene Geräte.
 
 `cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten.
 
@@ -25,10 +25,14 @@ Vieles kommt aus [rust-bausteine](https://github.com/DcBexter/rust-bausteine) un
 
 Fehler darin werden dort behoben. Neue Versionen bringt Renovate als PR hierher.
 
+## Der frühere Name
+
+Bis 0.2.0 hieß das Programm Szenenwechsel. Den Umzug machen `src/former.rs`, `rename_former` in den beiden `autostart.rs` und `packaging/windows.iss`, und `packaging/pruefen.ps1` spielt ihn bei jedem Release durch. Mutex und Fensterklasse unter Windows heißen weiter wie früher, damit alte und neue Version einander finden.
+
 ## Prüfungen
 
 - **CI** (`.github/workflows/ci.yml`): Clippy und Tests auf Windows und Linux, dazu Format und Titel des PRs, bei jedem PR und Push auf `main`.
-- **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was Szenenwechsel eigen ist, der Rest wird dort geändert. Eigen ist der Rahmen um den Bau der Pakete, weil Szenenwechsel unter Windows ohne Fenster weiterläuft und die gemeinsame Probe dort auf das Programmende wartet.
+- **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was SofaSwitch eigen ist, der Rest wird dort geändert. Eigen ist der Rahmen um den Bau der Pakete, weil SofaSwitch unter Windows ohne Fenster weiterläuft und die gemeinsame Probe dort auf das Programmende wartet.
 - **Renovate** sammelt Updates einmal im Monat. Sicherheitsupdates und neue Versionen der gemeinsamen Teile kommen sofort.
 
 ## Release
@@ -37,7 +41,7 @@ Fehler darin werden dort behoben. Neue Versionen bringt Renovate als PR hierher.
 
 ```
 gh workflow run release.yml -f veroeffentlichen=true
-gh workflow run neuerungen.yml -R DcBexter/rust-bausteine -f repo=szenenwechsel
+gh workflow run neuerungen.yml -R DcBexter/rust-bausteine -f repo=sofaswitch
 ```
 
 Was in einen PR gehört, steht in [AGENTS.md](AGENTS.md) und gilt für alle, nicht nur für Agenten. Nach dem Release wandern die Texte aus `neuerungen` nach `NEUERUNGEN.md`. Das macht der zweite Befehl, er wartet auf das Release.

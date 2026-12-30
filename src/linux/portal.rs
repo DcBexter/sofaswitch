@@ -26,7 +26,7 @@ pub fn is_there() -> bool {
         let register = || -> zbus::Result<()> {
             let bus = bus().map_err(zbus::Error::Failure)?;
             let registry = Proxy::new(bus, PORTAL, PATH, "org.freedesktop.host.portal.Registry")?;
-            registry.call("Register", &("szenenwechsel", Options::new()))
+            registry.call("Register", &("sofaswitch", Options::new()))
         };
         let _ = register();
         shortcuts().and_then(|portal| portal.get_property::<u32>("version")).is_ok()
@@ -45,7 +45,7 @@ fn ask<B: serde::Serialize + DynamicType>(
 ) -> zbus::Result<Answer> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let bus = bus().map_err(zbus::Error::Failure)?;
-    let token = format!("szenenwechsel{}", COUNT.fetch_add(1, Relaxed));
+    let token = format!("sofaswitch{}", COUNT.fetch_add(1, Relaxed));
     let sender = bus.unique_name().map(|name| name.trim_start_matches(':').replace('.', "_")).unwrap_or_default();
     let path = format!("{PATH}/request/{sender}/{token}");
     let request = Proxy::new(bus, PORTAL, path, "org.freedesktop.portal.Request")?;
@@ -61,7 +61,7 @@ pub struct Session(OwnedObjectPath);
 impl Session {
     fn open() -> zbus::Result<Self> {
         let answer = ask("CreateSession", |mut options| {
-            options.insert("session_handle_token", "szenenwechsel".into());
+            options.insert("session_handle_token", "sofaswitch".into());
             (options,)
         })?;
         let handle = answer.get("session_handle").ok_or(zbus::Error::Failure("keine Sitzung".into()))?;

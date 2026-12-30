@@ -142,7 +142,7 @@ pub fn limits() -> Limits {
         if !portal::is_there() {
             limits.notes.push(
                 "Tastenkürzel vergibt hier nur der Desktop selbst: in seinen Einstellungen den Befehl \
-                 szenenwechsel --scene \"Name der Szene\" eintragen.",
+                 sofaswitch --scene \"Name der Szene\" eintragen.",
             );
         }
     }
@@ -161,11 +161,11 @@ pub fn limits() -> Limits {
         limits.notes.push(match desktop() {
             Desktop::Gnome => {
                 "GNOME zeigt Symbole im Infobereich nur mit der Erweiterung „AppIndicator and KStatusNotifierItem \
-                 Support“. Ohne sie öffnet sich dieses Fenster wieder, wenn Sie Szenenwechsel noch einmal starten."
+                 Support“. Ohne sie öffnet sich dieses Fenster wieder, wenn Sie SofaSwitch noch einmal starten."
             }
             _ => {
                 "Dieser Desktop zeigt keine Symbole im Infobereich. Dieses Fenster öffnet sich wieder, wenn Sie \
-                 Szenenwechsel noch einmal starten."
+                 SofaSwitch noch einmal starten."
             }
         });
     }

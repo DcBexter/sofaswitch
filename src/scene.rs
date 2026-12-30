@@ -314,7 +314,7 @@ mod tests {
 
     /// über die Datei wie im Programm, damit serde_json keine eigene Abhängigkeit wird
     fn serde_json(text: &str) -> Conf {
-        let file = std::env::temp_dir().join(format!("szenenwechsel-{}.json", std::process::id()));
+        let file = std::env::temp_dir().join(format!("sofaswitch-{}.json", std::process::id()));
         std::fs::write(&file, text).unwrap();
         let conf = rust_bausteine::settings::load(&file).ok().flatten().unwrap();
         std::fs::remove_file(file).unwrap();

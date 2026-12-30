@@ -2,7 +2,7 @@
 # Testet, baut Pakete, probiert die Installation aus und veröffentlicht alles, was sich seit der letzten Version auf main
 # gesammelt hat. Die Nummer ergibt sich aus den Titeln der PRs, siehe AGENTS.md.
 # Ohne „veroeffentlichen“: dasselbe ohne Release, die Pakete hängen als Artefakte am Lauf.
-# Die Schritte stehen in DcBexter/rust-bausteine, hier nur, was Szenenwechsel eigen ist.
+# Die Schritte stehen in DcBexter/rust-bausteine, hier nur, was SofaSwitch eigen ist.
 name: Release
 
 on:
@@ -49,7 +49,7 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
-  # rust-pakete.yml aus rust-bausteine erwartet unter Windows, dass das Programm mit dem Fenster endet, Szenenwechsel läuft
+  # rust-pakete.yml aus rust-bausteine erwartet unter Windows, dass das Programm mit dem Fenster endet, SofaSwitch läuft
   # aber weiter. Deshalb stehen dessen Schritte hier selbst, mit eigener Probe für Windows.
   pakete:
     name: Bauen (Windows)
@@ -82,13 +82,13 @@ jobs:
         run: python .gemeinsam/ablauf/version.py eintragen "$env:VERSION"
       - run: cargo build --release --locked
       - name: Lizenztexte der Bibliotheken sammeln
-        run: python .gemeinsam/ablauf/lizenzen.py target/LIZENZEN.txt Szenenwechsel
+        run: python .gemeinsam/ablauf/lizenzen.py target/LIZENZEN.txt SofaSwitch
       - name: Installer bauen
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" packaging\windows.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # ohne Installation zu starten, und das, was die Update-Funktion lädt
-          Copy-Item target\release\szenenwechsel.exe dist\Szenenwechsel.exe
+          Copy-Item target\release\sofaswitch.exe dist\SofaSwitch.exe
           Copy-Item target\LIZENZEN.txt dist
       - name: Installieren, starten, entfernen
         timeout-minutes: 10
@@ -134,17 +134,23 @@ jobs:
         run: python3 .gemeinsam/ablauf/version.py eintragen "$VERSION"
       - run: sh .gemeinsam/ablauf/linux-bauen.sh
       - name: Lizenztexte der Bibliotheken sammeln
-        run: python3 .gemeinsam/ablauf/lizenzen.py target/LIZENZEN.txt Szenenwechsel
+        run: python3 .gemeinsam/ablauf/lizenzen.py target/LIZENZEN.txt SofaSwitch
       - name: Pakete bauen
         env:
-          NAME: Szenenwechsel
-          PROGRAMM: szenenwechsel
+          NAME: SofaSwitch
+          PROGRAMM: sofaswitch
           # pactl für den Ton steckt in pulseaudio-utils, auch wenn PipeWire läuft, xrandr in x11-xserver-utils
-          DEB_RECOMMENDS: pulseaudio-utils, x11-xserver-utils, fontconfig, dbus, xdg-utils, xdg-desktop-portal | zenity, pkexec | policykit-1
-          RPM_RECOMMENDS: pulseaudio-utils, xrandr, fontconfig, xdg-utils, xdg-desktop-portal, polkit
+          # Bis 0.2.0 hieß das Paket szenenwechsel. linux.sh kennt dafür kein Feld, aber die Zeilen kommen unverändert an.
+          DEB_RECOMMENDS: |-
+            pulseaudio-utils, x11-xserver-utils, fontconfig, dbus, xdg-utils, xdg-desktop-portal | zenity, pkexec | policykit-1
+            Conflicts: szenenwechsel
+            Replaces: szenenwechsel
+          RPM_RECOMMENDS: |-
+            pulseaudio-utils, xrandr, fontconfig, xdg-utils, xdg-desktop-portal, polkit
+            Obsoletes: szenenwechsel
           DATEIEN: |
-            packaging/gnome/metadata.json usr/share/gnome-shell/extensions/szenenwechsel@dcbexter.github.io
-            packaging/gnome/extension.js usr/share/gnome-shell/extensions/szenenwechsel@dcbexter.github.io
+            packaging/gnome/metadata.json usr/share/gnome-shell/extensions/sofaswitch@dcbexter.github.io
+            packaging/gnome/extension.js usr/share/gnome-shell/extensions/sofaswitch@dcbexter.github.io
         run: |
           sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends rpm
           sh .gemeinsam/ablauf/linux.sh
@@ -191,7 +197,7 @@ jobs:
       - name: Installieren, starten, entfernen
         env:
           IMAGE: ${{ matrix.image }}
-          PROGRAMM: szenenwechsel
+          PROGRAMM: sofaswitch
         run: sh .gemeinsam/ablauf/linux-probe.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -207,7 +213,7 @@ jobs:
       attestations: write # und diesen Nachweis ablegen
     uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
     with:
-      name: Szenenwechsel
+      name: SofaSwitch
       tag: ${{ needs.version.outputs.tag }}
 
   # die Texte aus neuerungen kommen nach NEUERUNGEN.md

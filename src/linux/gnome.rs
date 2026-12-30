@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::OnceLock;
 use zbus::blocking::Proxy;
 
-const ID: &str = "szenenwechsel@dcbexter.github.io";
+const ID: &str = "sofaswitch@dcbexter.github.io";
 const FOLDER: &str = "/usr/share/gnome-shell/extensions";
-const NAME: &str = "io.github.dcbexter.Szenenwechsel.Gnome";
-const PATH: &str = "/io/github/dcbexter/Szenenwechsel/Gnome";
+const NAME: &str = "io.github.dcbexter.SofaSwitch.Gnome";
+const PATH: &str = "/io/github/dcbexter/SofaSwitch/Gnome";
 /// die älteste Fassung aus `packaging/gnome/metadata.json`
 const OLDEST: u32 = 45;
 

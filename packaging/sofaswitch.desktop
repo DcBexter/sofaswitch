@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SofaSwitch
+Comment=Switches displays, sound and windows with one click, hotkey or controller
+Comment[de]=Schaltet Monitore, Ton und Fenster mit einem Klick, Tastenkürzel oder Controller um
+Exec=sofaswitch
+Icon=sofaswitch
+Categories=Utility;
+Keywords=controller;monitor;display;audio;tv;scene;Bildschirm;Fernseher;Hauptmonitor;Ton;
+Terminal=false
+StartupNotify=true
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

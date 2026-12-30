@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use zbus::blocking::Proxy;
 use zbus::fdo::RequestNameFlags;
 
-const NAME: &str = "io.github.dcbexter.Szenenwechsel";
-const PATH: &str = "/io/github/dcbexter/Szenenwechsel";
+const NAME: &str = "io.github.dcbexter.SofaSwitch";
+const PATH: &str = "/io/github/dcbexter/SofaSwitch";
 
 fn wait_until_gone(longest: Duration) -> bool {
     let started = Instant::now();
@@ -59,6 +59,7 @@ pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
             Err(error) => vec![error.to_string()],
         }
     } else {
+        crate::former::copy_settings(file);
         let conf: Conf = settings::load(file).ok().flatten().unwrap_or_default();
         match conf.scenes.iter().find(|scene| scene.name == name) {
             // ohne Fenster kann niemand antworten
@@ -74,7 +75,7 @@ pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
 
 struct Remote(&'static Shared);
 
-#[zbus::interface(name = "io.github.dcbexter.Szenenwechsel")]
+#[zbus::interface(name = "io.github.dcbexter.SofaSwitch")]
 impl Remote {
     fn show(&self) {
         self.0.show_window();

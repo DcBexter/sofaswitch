@@ -24,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
+/// noch der frühere Name des Programms, so finden sich alte und neue Version
 pub const CLASS: PCWSTR = w!("SzenenwechselInfobereich");
 const ICON: u32 = 1;
 

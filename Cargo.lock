@@ -3346,6 +3346,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sofaswitch"
+version = "0.0.0"
+dependencies = [
+ "eframe",
+ "image",
+ "ksni",
+ "rfd",
+ "rust-bausteine",
+ "serde",
+ "serde_json",
+ "wayland-client",
+ "wayland-protocols-plasma",
+ "windows",
+ "windows-core",
+ "winresource",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3409,26 +3429,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "szenenwechsel"
-version = "0.0.0"
-dependencies = [
- "eframe",
- "image",
- "ksni",
- "rfd",
- "rust-bausteine",
- "serde",
- "serde_json",
- "wayland-client",
- "wayland-protocols-plasma",
- "windows",
- "windows-core",
- "winresource",
- "x11rb",
- "zbus",
 ]
 
 [[package]]

@@ -1,11 +1,11 @@
 [package]
-name = "szenenwechsel"
+name = "sofaswitch"
 # Platzhalter: Die Nummer vergibt der Ablauf beim Release, siehe AGENTS.md
 version = "0.0.0"
 edition = "2024"
-description = "Switches main display, sound and windows with one click or hotkey"
+description = "Switches displays, sound and windows with one click, hotkey or controller"
 license = "MIT"
-repository = "https://github.com/DcBexter/szenenwechsel"
+repository = "https://github.com/DcBexter/sofaswitch"
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false }
