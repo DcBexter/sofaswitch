@@ -1,6 +1,6 @@
 //! Das Programm läuft nur einmal, ein zweiter Start gibt an das erste weiter. Beide finden sich über einen Namen im
 //! D-Bus der Sitzung.
-use super::{bus, complain, has_owner, is_wayland, tray::say};
+use super::{bus, complain, end, has_owner, is_wayland, tray::say};
 use crate::scene::Conf;
 use crate::shared::{Shared, lock};
 use crate::switch::{self, Computer};
@@ -224,14 +224,14 @@ fn quit_on_signal(shared: &'static Shared) {
         }
         std::thread::spawn(|| {
             shared.wind_up();
-            std::process::exit(0);
+            end(0);
         });
         std::thread::spawn(move || end_when_asked_again(woken));
         // Ist der Desktop vorher weg, lässt sich nichts mehr zurückschalten. Warten hielte nur das Abmelden auf.
         while !is_wayland() || wayland_client::Connection::connect_to_env().is_ok() {
             std::thread::sleep(Duration::from_millis(200));
         }
-        std::process::exit(0);
+        end(0);
     });
 }
 
@@ -242,7 +242,7 @@ fn end_when_asked_again(mut woken: PipeReader) {
     let (started, mut number) = (Instant::now(), [0]);
     while woken.read_exact(&mut number).is_ok() {
         if i32::from(number[0]) == SIGINT && started.elapsed() > WAY_BACK {
-            std::process::exit(1);
+            end(1);
         }
     }
 }

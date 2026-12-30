@@ -2,7 +2,7 @@
 //!
 //! Das Symbol zeigt der Desktop, dieses Programm beschreibt es nur (`StatusNotifierItem`). GNOME zeigt es nur mit einer
 //! Erweiterung, die etwa Ubuntu mitbringt.
-use super::{autostart, bus, complain, is_wayland, keys, portal, single, start_with};
+use super::{autostart, bus, complain, end, is_wayland, keys, portal, single, start_with};
 use crate::scene::Scene;
 use crate::shared::{Shared, lock, look_for_updates};
 use crate::text::{t, tf};
@@ -129,7 +129,7 @@ impl Shared {
         std::thread::spawn(|| {
             self.wind_up();
             // gespeichert wird bei jeder Änderung, sonst bleibt nichts zu tun
-            std::process::exit(0)
+            end(0)
         });
         true
     }

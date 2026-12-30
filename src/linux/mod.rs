@@ -107,6 +107,16 @@ fn complain(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
+/// Beendet das Programm sofort. `std::process::exit` räumte vorher noch auf, was das Fenster und die Zwischenablage in
+/// ihren Threads gerade benutzen, und dann stürzte es manchmal dabei ab.
+fn end(code: i32) -> ! {
+    unsafe extern "C" {
+        fn _exit(code: i32) -> !;
+    }
+    // SAFETY: Die Funktion hat keine Bedingungen und kehrt nicht zurück.
+    unsafe { _exit(code) }
+}
+
 /// Startet ein Hilfsprogramm und gibt zurück, was es schreibt.
 fn output_of(program: &str, args: &[&str]) -> Result<String, String> {
     output_within(Duration::from_secs(5), program, args)
