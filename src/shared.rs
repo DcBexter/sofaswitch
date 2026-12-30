@@ -561,6 +561,7 @@ mod tests {
     use crate::layout::tests::only;
     use crate::switch::fake::{Fake, device, wait_until};
     use crate::test_folder::TestFolder;
+    use std::sync::Arc;
 
     /// mit einem eigenen Ordner für die Einstellungen
     struct Own {
@@ -839,6 +840,20 @@ mod tests {
         assert_eq!(machine.set(|state| state.started.len()), 0);
     }
 
+    /// Es gilt nur, solange noch einer ansteht.
+    #[test]
+    fn the_last_switch_waits_for_its_sound_again() {
+        let (machine, shared, (work, orders)) = (Fake::new(), shared(&[]), channel());
+        shared.work.set(work).unwrap();
+        shared.switch(kept());
+        shared.switch(Scene { sound: Some(device("Headphones")), ..Default::default() });
+        for order in orders.try_iter() {
+            machine.set(|state| state.clock = Duration::ZERO);
+            shared.carry_out(&machine, &order.scene);
+        }
+        assert!(machine.set(|state| state.clock) >= Duration::from_secs(15));
+    }
+
     /// Der Ton eines Fernsehers, der gerade erst angeht, braucht seine Zeit.
     #[test]
     fn the_sound_of_a_new_monitor_may_take_longer() {
@@ -930,7 +945,7 @@ mod tests {
 
     struct Sofa {
         machine: Fake,
-        shared: Own,
+        shared: Arc<Own>,
         follow: Follow,
         orders: std::sync::mpsc::Receiver<Order>,
     }
@@ -938,8 +953,8 @@ mod tests {
     impl Sofa {
         fn new() -> Self {
             let (work, orders) = channel();
-            let mut sofa =
-                Sofa { machine: Fake::new(), shared: shared(&[with_controller()]), follow: Follow::default(), orders };
+            let shared = Arc::new(shared(&[with_controller()]));
+            let mut sofa = Sofa { machine: Fake::new(), shared, follow: Follow::default(), orders };
             sofa.shared.work.set(work).unwrap();
             sofa.look(1);
             sofa
@@ -1097,6 +1112,21 @@ mod tests {
         sofa.shared.switch(Scene { kept: true, ..only("Dell") });
         sofa.look(3);
         assert_eq!(sofa.machine.on(), ["Dell"]);
+    }
+
+    /// Er wird genau in dem Augenblick fertig, in dem der Weg zurück beginnen soll.
+    #[test]
+    fn a_switch_that_is_just_done_counts_too() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.controller(false);
+        sofa.look(5);
+        let shared = sofa.shared.clone();
+        let done = move || *lock(&shared.running) = Some(only("Dell"));
+        sofa.machine.set(|state| state.meanwhile = Some(Box::new(done)));
+        sofa.look(1);
+        assert!(sofa.machine.set(|state| state.meanwhile.is_none()));
+        assert_eq!(sofa.machine.on(), ["TV"]);
     }
 
     /// Klappt der eigene Wechsel nicht, geht es danach trotzdem zurück.

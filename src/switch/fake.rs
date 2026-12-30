@@ -24,6 +24,8 @@ pub struct State {
     pub stops_halfway: bool,
     pub panics: bool,
     pub started: Vec<String>,
+    /// Das geschieht, gleich nachdem jemand den Ton gelesen hat.
+    pub meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
 
 /// So lange dauert kein Test, auch nicht unter Last. Danach scheitert er, statt für immer zu hängen.
@@ -62,6 +64,7 @@ impl Fake {
             stops_halfway: false,
             panics: false,
             started: Vec::new(),
+            meanwhile: None,
         };
         Fake { start: Instant::now(), state: Mutex::new(state) }
     }
@@ -126,7 +129,12 @@ impl Machine for Fake {
     }
 
     fn sound(&self) -> Option<String> {
-        self.set(|state| state.now.sound.clone().filter(|_| state.no_sound.is_none()))
+        let (sound, meanwhile) =
+            self.set(|state| (state.now.sound.clone().filter(|_| state.no_sound.is_none()), state.meanwhile.take()));
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
+        sound
     }
 
     fn make_current(&self, sound: &Device) -> Result<(), String> {
