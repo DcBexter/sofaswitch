@@ -34,6 +34,11 @@ impl Haste {
         self.only_sound.load(Relaxed) && self.next.load(Relaxed)
     }
 
+    /// Lohnt es sich noch, nach dem Ton auch das Programm zu starten?
+    fn is_wanted(&self, has_sound: bool) -> bool {
+        !self.closing.load(Relaxed) && (has_sound || !self.is_replaced())
+    }
+
     /// So lange darf ein Tongerät noch auf sich warten lassen.
     fn sound_comes(&self) -> Duration {
         if self.is_replaced() { Duration::ZERO } else { SOUND_COMES }
@@ -147,8 +152,7 @@ fn change(
     if !is_seen {
         return Outcome { problems: nobody_saw_it(go_back(machine, now, closing)), reached: None };
     }
-    let is_given_up = closing.load(Relaxed) || sound.is_err() && haste.is_replaced();
-    let has_program = !scene.program.is_empty() && !is_given_up;
+    let has_program = !scene.program.is_empty() && haste.is_wanted(sound.is_ok());
     let program = if has_program { machine.start(&scene.program, &scene.arguments) } else { Ok(()) };
     let reached = Scene { sound: scene.sound.clone().filter(|_| sound.is_ok()), ..scene.clone() };
     let missing = change.missing.iter().map(|name| not_there(name));
