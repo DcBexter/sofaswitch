@@ -892,4 +892,40 @@ mod tests {
         assert!(problems[0].contains("nichts geändert"), "{problems:?}");
         assert_eq!(machine.on(), ALL);
     }
+
+    /// Der Ton war am Anfang nicht zu lesen. Dann weiß niemand, wohin er zurück soll.
+    #[test]
+    fn a_sound_nobody_knew_is_not_called_as_before() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        machine.set(|state| state.no_sound = Some("pactl hängt".into()));
+        let problems = shared.asked(&machine, &tv(), |question| {
+            machine.set(|state| state.no_sound = None);
+            while machine.set(|state| state.now.sound.clone()) != Some("TV sound".into()) {
+                std::thread::yield_now();
+            }
+            question.answer.send(false).unwrap();
+        });
+        let all = problems.join(" ");
+        assert_eq!(machine.on(), ALL);
+        assert!(!all.contains("wieder wie vorher") && all.contains("pactl hängt"), "{all}");
+    }
+
+    /// Die Geräte sind zu lesen, nur nicht, welches davon gerade gilt.
+    #[test]
+    fn an_unknown_current_sound_is_told_too() {
+        let (machine, shared) = (Fake::new(), shared(&[tv()]));
+        machine.set(|state| state.now.sound = None);
+        let problems = shared.asked(&machine, &tv(), answer(false));
+        assert!(!problems[0].contains("wieder wie vorher") && problems.len() == 2, "{problems:?}");
+    }
+
+    /// Das Umschalten bricht mittendrin ab, und ein Teil gilt schon.
+    #[test]
+    fn a_switch_that_stops_halfway_is_taken_back() {
+        let (machine, shared) = (Fake::new(), shared(&[kept()]));
+        machine.set(|state| state.stops_halfway = true);
+        assert_eq!(shared.now_to(&machine, &kept()), ["halfway"]);
+        assert_eq!((machine.on(), machine.saved()), (ALL.map(String::from).to_vec(), ALL.map(String::from).to_vec()));
+        assert!(!shared.can_undo());
+    }
 }

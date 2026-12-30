@@ -195,6 +195,8 @@ pub struct Now {
     pub sounds: Vec<Device>,
     /// Kennung der Standardausgabe
     pub sound: Option<String>,
+    /// warum niemand weiß, welche Ausgabe gerade gilt
+    pub unread_sound: Option<String>,
     pub controllers: Vec<Device>,
 }
 

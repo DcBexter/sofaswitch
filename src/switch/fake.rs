@@ -18,6 +18,8 @@ pub struct State {
     pub no_sound: Option<String>,
     /// Was die nächsten Umschaltungen ergeben; danach klappt jede.
     pub answers: VecDeque<Result<(), String>>,
+    /// Die nächste Umschaltung scheitert, nachdem sie schon alles geändert hat.
+    pub stops_halfway: bool,
     pub panics: bool,
     pub started: Vec<String>,
 }
@@ -35,7 +37,7 @@ impl Fake {
     /// Drei Monitore, alle an, und der Ton kommt aus den Lautsprechern.
     pub fn new() -> Self {
         let sounds = vec![device("Speakers"), device("TV sound")];
-        let now = Now { monitors: home(), sounds, sound: Some("Speakers".into()), controllers: Vec::new() };
+        let now = Now { monitors: home(), sounds, sound: Some("Speakers".into()), ..Default::default() };
         let state = State {
             saved: now.monitors.clone(),
             now,
@@ -43,6 +45,7 @@ impl Fake {
             unreadable: 0,
             no_sound: None,
             answers: VecDeque::new(),
+            stops_halfway: false,
             panics: false,
             started: Vec::new(),
         };
@@ -87,7 +90,7 @@ impl Machine for Fake {
             if lasting {
                 state.saved = wanted.to_vec();
             }
-            Ok(())
+            if std::mem::take(&mut state.stops_halfway) { Err("halfway".into()) } else { Ok(()) }
         })
     }
 

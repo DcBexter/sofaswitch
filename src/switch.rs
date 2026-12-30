@@ -37,13 +37,18 @@ pub fn look(machine: &impl Machine, needs_monitors: bool, needs_sound: bool) -> 
         Err(problem) if needs_monitors => return Err(problem),
         read => read.unwrap_or_default(),
     };
-    let sounds = match machine.sounds() {
+    let (sounds, mut unread_sound) = match machine.sounds() {
         Err(problem) if needs_sound => return Err(problem),
-        read => read.unwrap_or_default(),
+        Err(problem) => (Vec::new(), Some(problem)),
+        Ok(sounds) => (sounds, None),
     };
     // ohne Geräte ist auch der Standard nicht zu erfragen, und ein hängendes Hilfsprogramm hinge gleich noch einmal
     let sound = if sounds.is_empty() { None } else { machine.sound() };
-    Ok(Now { monitors, sounds, sound, controllers: machine.controllers() })
+    if !sounds.is_empty() && !sounds.iter().any(|device| Some(&device.id) == sound.as_ref()) {
+        unread_sound =
+            Some(t("Das Standardgerät fehlt in der Liste.", "The default device is not in the list.").into());
+    }
+    Ok(Now { monitors, sounds, sound, unread_sound, controllers: machine.controllers() })
 }
 
 fn current_sound(now: &Now) -> Option<&Device> {
@@ -214,8 +219,15 @@ fn go_back(machine: &impl Machine, before: &Now, closing: &AtomicBool) -> Vec<St
         })
     };
     let steady = if closing.load(Relaxed) { Duration::ZERO } else { STEADY };
-    let sound = current_sound(before).map(|device| change_sound(machine, device, steady, || true));
-    problems.extend(sound.and_then(Result::err));
+    problems.extend(match current_sound(before) {
+        Some(device) => change_sound(machine, device, steady, || true).err(),
+        None => before.unread_sound.as_ref().map(|problem| {
+            tf!(
+                "Welches Gerät vorher den Ton hatte, ließ sich nicht abfragen, er bleibt jetzt, wie er ist. ({problem})",
+                "Which device had the sound before could not be read, so it stays as it is now. ({problem})"
+            )
+        }),
+    });
     problems
 }
 
