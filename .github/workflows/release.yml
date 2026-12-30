@@ -40,7 +40,7 @@ jobs:
 
   version:
     needs: platzhalter
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-vorbereiten.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
     with:
       veroeffentlichen: ${{ inputs.veroeffentlichen }}
 
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: DcBexter/rust-bausteine
-          ref: 28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
+          ref: e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
           path: .gemeinsam
           persist-credentials: false
       # Kurznamen wie AWS-LC~2.0 wechseln beim Auspacken, aws-lc-sys würde damit jedes Mal neu übersetzt
@@ -113,7 +113,7 @@ jobs:
       contents: write
       id-token: write # unterschreiben, woher jede Datei stammt
       attestations: write # und diesen Nachweis ablegen
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-release.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
     with:
       name: Szenenwechsel
       tag: ${{ needs.version.outputs.tag }}
@@ -123,9 +123,6 @@ jobs:
     needs: [version, release]
     permissions:
       contents: write
-      pull-requests: write
-    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@28ea184942b27e6b9da7c3b1f36c695ba7bd7f30 # v0.4.18
+    uses: DcBexter/rust-bausteine/.github/workflows/rust-aufraeumen.yml@e8b6a562a060ea48365a408320751f432175b086 # v0.4.19
     with:
       tag: ${{ needs.version.outputs.tag }}
-    secrets:
-      app-key: ${{ secrets.ABLAUF_APP_KEY }} # damit mergt die GitHub-App den PR selbst

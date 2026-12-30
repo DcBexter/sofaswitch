@@ -35,8 +35,9 @@ Fehler darin werden dort behoben. Neue Versionen bringt Renovate als PR hierher.
 
 ```
 gh workflow run release.yml -f veroeffentlichen=true
+gh workflow run neuerungen.yml -R DcBexter/rust-bausteine -f repo=szenenwechsel
 ```
 
-Was in einen PR gehört, steht in [AGENTS.md](AGENTS.md) und gilt für alle, nicht nur für Agenten. Nach dem Release wandern die Texte aus `neuerungen` nach `NEUERUNGEN.md`.
+Was in einen PR gehört, steht in [AGENTS.md](AGENTS.md) und gilt für alle, nicht nur für Agenten. Nach dem Release wandern die Texte aus `neuerungen` nach `NEUERUNGEN.md`. Das macht der zweite Befehl, er wartet auf das Release.
 
 `release.yml` testet, baut, installiert und entfernt jedes Paket und veröffentlicht. Ohne `veroeffentlichen` macht der Workflow dasselbe zur Probe: `gh workflow run release.yml --ref <Branch>`.
