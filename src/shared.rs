@@ -61,10 +61,15 @@ pub struct Shared {
     pub is_open: AtomicBool,
     /// Gerade kann ein Update laufen, dann beendet das Menü nichts.
     pub updating: AtomicBool,
+    /// Das Fenster soll nach Updates suchen.
+    pub look_for_updates: AtomicBool,
     open: Sender<()>,
     work: OnceLock<Sender<Scene>>,
     pub tray: Tray,
 }
+
+/// im Menü des Infobereichs
+pub const LOOK_FOR_UPDATES: &str = "Nach Updates suchen";
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
@@ -92,6 +97,7 @@ impl Shared {
             pressed: AtomicU16::new(0),
             is_open: AtomicBool::new(false),
             updating: AtomicBool::new(false),
+            look_for_updates: AtomicBool::new(false),
             open,
             work: OnceLock::new(),
             tray: Tray::new(),
@@ -286,6 +292,12 @@ impl Shared {
     /// Bittet den Thread, dem das Fenster gehört, es zu öffnen.
     pub fn open_window(&self) {
         let _ = self.open.send(());
+    }
+
+    /// Aus dem Menü im Infobereich. Was dabei herauskommt, zeigt das Fenster.
+    pub fn show_updates(&self) {
+        self.look_for_updates.store(true, Relaxed);
+        self.show();
     }
 
     /// Sagt einmal, dass das Programm ohne Fenster weiterläuft.

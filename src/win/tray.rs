@@ -1,26 +1,28 @@
 //! Das Symbol im Infobereich mit seinem Menü und die Tastenkürzel. Beides braucht ein Fenster, das Nachrichten bekommt:
 //! Es ist nie zu sehen und lebt in einem eigenen Thread, auch wenn das eigentliche Fenster zu ist.
 use super::{START_WITH, autostart, keys, sound};
-use crate::shared::Shared;
+use crate::shared::{LOOK_FOR_UPDATES, Shared};
 use crate::{NAME, switch};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
-use std::time::Duration;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NIM_SETVERSION, NIN_SELECT, NOTIFY_ICON_DATA_FLAGS, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, EnumThreadWindows,
-    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, IsIconic, IsWindowVisible, KillTimer, LR_SHARED,
-    LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW,
-    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindow,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU,
-    WM_ENDSESSION, WM_HOTKEY, WM_TIMER, WNDCLASSW, WS_POPUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, EndMenu,
+    EnumThreadWindows, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, IsIconic, IsWindowVisible,
+    KillTimer, LR_SHARED, LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW,
+    RegisterClassW, RegisterWindowMessageW, SM_CXDOUBLECLK, SM_CXSMICON, SM_CYDOUBLECLK, SM_CYSMICON, SW_RESTORE,
+    SetForegroundWindow, SetTimer, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_VERTICAL, TPMPARAMS,
+    TrackPopupMenuEx, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONDBLCLK,
+    WM_TIMER, WNDCLASSW, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -42,6 +44,7 @@ const OPEN: u32 = 1;
 const AUTOSTART: u32 = 2;
 const QUIT: u32 = 3;
 const UNDO: u32 = 4;
+const LOOK: u32 = 5;
 const SCENES: u32 = 100;
 
 /// Was der Infobereich unter Windows braucht.
@@ -49,6 +52,8 @@ pub struct Tray {
     window_thread: u32,
     handle: AtomicIsize,
     taskbar_created: AtomicU32,
+    /// wann ein Doppelklick zuletzt das Fenster geöffnet hat
+    double_clicked: Mutex<Option<Instant>>,
 }
 
 impl Tray {
@@ -59,6 +64,7 @@ impl Tray {
             window_thread: unsafe { GetCurrentThreadId() },
             handle: AtomicIsize::new(0),
             taskbar_created: AtomicU32::new(0),
+            double_clicked: Mutex::new(None),
         }
     }
 }
@@ -250,13 +256,40 @@ impl Shared {
         let _ = unsafe { EnumThreadWindows(self.tray.window_thread, Some(raise), LPARAM(0)) };
     }
 
-    fn show_menu(&self) {
+    /// Das Menü kommt sofort und wartet nicht ab, ob es ein Doppelklick wird. Der zweite Klick trifft dann neben das
+    /// Menü und schließt es, ohne dass Windows ihn als Doppelklick meldet.
+    fn clicked(&self) {
+        if self.is_double_click(*crate::shared::lock(&self.tray.double_clicked)) {
+            return; // gehört noch dazu
+        }
+        let (started, at) = (Instant::now(), pointer());
+        if !self.show_menu() && self.is_double_click(Some(started)) && is_near(at, pointer()) {
+            self.double_clicked();
+        }
+    }
+
+    fn double_clicked(&self) {
+        if !self.is_double_click(crate::shared::lock(&self.tray.double_clicked).replace(Instant::now())) {
+            // SAFETY: ohne Zeiger, im Thread, dem das Menü gehört; ohne Menü kommt ein Fehler
+            let _ = unsafe { EndMenu() };
+            self.show_window();
+        }
+    }
+
+    fn is_double_click(&self, first: Option<Instant>) -> bool {
+        // SAFETY: ohne Argumente
+        let longest = Duration::from_millis(unsafe { GetDoubleClickTime() }.into());
+        first.is_some_and(|first| first.elapsed() < longest)
+    }
+
+    /// Hat jemand etwas ausgewählt?
+    fn show_menu(&self) -> bool {
         let now = switch::now();
         let scenes = self.conf().scenes.clone();
         let autostart = autostart::is_on();
         // SAFETY: das Menü lebt nur hier, und AppendMenuW kopiert die Texte
         let chosen = unsafe {
-            let Ok(menu) = CreatePopupMenu() else { return };
+            let Ok(menu) = CreatePopupMenu() else { return false };
             let add = |id: u32, text: &str, checked: bool| {
                 let flags = MF_STRING | if checked { MF_CHECKED } else { Default::default() };
                 let _ = AppendMenuW(menu, flags, id as usize, &HSTRING::from(text));
@@ -275,21 +308,27 @@ impl Shared {
                 add(UNDO, "Letzten Wechsel rückgängig machen", false);
             }
             add(OPEN, "Szenen bearbeiten …", false);
+            add(LOOK, LOOK_FOR_UPDATES, false);
             add(AUTOSTART, START_WITH, autostart);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             add(QUIT, "Beenden", false);
-            let mut at = POINT::default();
-            let _ = GetCursorPos(&mut at);
+            // Unter dem Mauszeiger bleibt Platz: Der zweite Klick eines Doppelklicks soll keinen Eintrag treffen.
+            let (at, (x, y)) = (pointer(), double_click_size());
+            let around = TPMPARAMS {
+                cbSize: size_of::<TPMPARAMS>() as u32,
+                rcExclude: RECT { left: at.x - x, top: at.y - y, right: at.x + x, bottom: at.y + y },
+            };
             // sonst bleibt das Menü offen, wenn jemand daneben klickt
             let _ = SetForegroundWindow(self.handle());
-            let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON;
-            let chosen = TrackPopupMenu(menu, flags, at.x, at.y, None, self.handle(), None);
+            let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_VERTICAL;
+            let chosen = TrackPopupMenuEx(menu, flags.0, at.x, at.y, self.handle(), Some(&around));
             let _ = DestroyMenu(menu);
             chosen.0 as u32
         };
         match chosen {
             OPEN => self.show_window(),
             UNDO => self.undo(),
+            LOOK => self.show_updates(),
             AUTOSTART => {
                 if let Err(problem) = autostart::set(!autostart) {
                     self.say(NAME, &problem, true);
@@ -305,6 +344,7 @@ impl Shared {
             }
             _ => {}
         }
+        chosen != 0
     }
 
     fn quit(&self) -> ! {
@@ -312,6 +352,24 @@ impl Shared {
         // Gespeichert wird bei jeder Änderung, zu tun bleibt nichts
         std::process::exit(0)
     }
+}
+
+fn pointer() -> POINT {
+    let mut at = POINT::default();
+    // SAFETY: `at` lebt länger als der Aufruf
+    let _ = unsafe { GetCursorPos(&mut at) };
+    at
+}
+
+/// So weit dürfen zwei Klicks auseinander liegen.
+fn double_click_size() -> (i32, i32) {
+    // SAFETY: ohne Zeiger
+    unsafe { (GetSystemMetrics(SM_CXDOUBLECLK), GetSystemMetrics(SM_CYDOUBLECLK)) }
+}
+
+fn is_near(one: POINT, other: POINT) -> bool {
+    let (x, y) = double_click_size();
+    (one.x - other.x).abs() <= x && (one.y - other.y).abs() <= y
 }
 
 /// Gekürzt auf den Platz, den Windows vorsieht, mit 0 am Ende.
@@ -329,11 +387,14 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         return unsafe { DefWindowProcW(window, message, w, l) };
     };
     match message {
-        FROM_ICON => {
-            if matches!(l.0 as u32 & 0xFFFF, WM_CONTEXTMENU | NIN_SELECT | NIN_KEYSELECT) {
+        FROM_ICON => match l.0 as u32 & 0xFFFF {
+            NIN_SELECT => shared.clicked(),
+            WM_LBUTTONDBLCLK => shared.double_clicked(),
+            WM_CONTEXTMENU | NIN_KEYSELECT => {
                 shared.show_menu();
             }
-        }
+            _ => {}
+        },
         WM_HOTKEY => shared.switch_to(w.0),
         RELOAD => shared.register_hotkeys(),
         PAUSE if w.0 != 0 => shared.release_hotkeys(),
@@ -341,7 +402,7 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         SHOW => shared.show_window(),
         TELL => shared.say(
             &format!("{NAME} läuft weiter"),
-            "Ein Klick auf das Symbol im Infobereich wechselt die Szene oder beendet das Programm.",
+            "Ein Klick auf das Symbol im Infobereich zeigt die Szenen, ein Doppelklick öffnet das Fenster.",
             false,
         ),
         DONE => {
