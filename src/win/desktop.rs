@@ -7,6 +7,7 @@ use super::display::{Screen, area, gdi_of, main_screen, screens};
 use super::within;
 use crate::scene::Area;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -14,9 +15,9 @@ use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement,
     GetWindowRect, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-    SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos,
-    SetForegroundWindow, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_THICKFRAME,
+    SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+    SetCursorPos, SetForegroundWindow, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NULL, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 use windows::core::BOOL;
 
@@ -54,6 +55,13 @@ struct Origin {
     to: String,
     /// wo es nach dem Umzug stand
     arrived: Area,
+}
+
+/// Zählt die Wechsel.
+static ROUND: AtomicU32 = AtomicU32::new(0);
+
+fn next_round() {
+    ROUND.fetch_add(1, Relaxed);
 }
 
 static ORIGINS: Mutex<Vec<Origin>> = Mutex::new(Vec::new());
@@ -164,6 +172,7 @@ impl Windows {
             unsafe { &mut *(all.0 as *mut Vec<HWND>) }.push(handle);
             true.into()
         }
+        next_round();
         let mut all: Vec<HWND> = Vec::new();
         // SAFETY: `add` passt zur erwarteten Signatur und schreibt nur in `all`
         let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut all as isize)) };
@@ -246,11 +255,15 @@ impl Windows {
 }
 
 impl Window {
-    /// None, wenn das Fenster nicht antwortet: Verschieben kehrt erst zurück, wenn das fremde Programm es verarbeitet
-    /// hat. Es zieht dann um, sobald es wieder antwortet.
+    /// None, wenn das Fenster nicht antwortet. Es zieht dann um, sobald es wieder antwortet, außer inzwischen gab es
+    /// schon den nächsten Wechsel, etwa den Weg zurück.
     fn place_in_time(&self, to: &Screen, back: Option<Area>, is_there: bool) -> Option<bool> {
-        let (window, to) = (self.clone(), to.clone());
-        within(ANSWERS, move || window.place(&to, back, is_there))
+        let (window, to, round) = (self.clone(), to.clone(), ROUND.load(Relaxed));
+        within(ANSWERS, move || {
+            // SAFETY: ohne Zeiger; kehrt zurück, sobald das fremde Programm die leere Nachricht abgeholt hat
+            unsafe { SendMessageW(hwnd(window.handle), WM_NULL, None, None) };
+            ROUND.load(Relaxed) == round && window.place(&to, back, is_there)
+        })
     }
 
     /// Sagt, ob das Fenster dabei nach vorn gekommen ist. Fenster von Programmen mit Administratorrechten lässt Windows
@@ -330,45 +343,75 @@ pub fn pointer_to_main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
-    /// Ein fremdes Programm, das nicht antwortet, hält den Wechsel nicht auf. Das Fenster hier ist nie zu sehen: Es
-    /// gehört zu einem eigenen Desktop, den niemand anzeigt.
-    #[test]
-    fn a_window_that_does_not_answer_is_left_behind() {
-        use std::time::Instant;
-        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_POPUP};
-        use windows::core::{PCWSTR, w};
-        // nur für diesen Test, dafür lohnt sich kein weiteres Merkmal in Cargo.toml
+    /// Fenster eines Programms, das so lange nicht antwortet. Zu sehen sind sie nie: Sie gehören zu einem eigenen Desktop,
+    /// den niemand anzeigt.
+    fn hung<const N: usize>(time: Duration) -> [Window; N] {
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, GetMessageW, WS_POPUP};
+        use windows::core::{HSTRING, PCWSTR, w};
+        // nur für diese Tests, dafür lohnt sich kein weiteres Merkmal in Cargo.toml
         #[link(name = "user32")]
         unsafe extern "system" {
             fn CreateDesktopW(name: PCWSTR, _: usize, _: usize, flags: u32, access: u32, _: usize) -> isize;
             fn SetThreadDesktop(desktop: isize) -> BOOL;
         }
-        const HANGS: Duration = Duration::from_secs(6);
         let (made, is_made) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            // je Test ein eigener, sonst kämen sie sich beim Anlegen in die Quere
+            let name = HSTRING::from(format!("SofaSwitchTest{N}"));
             // SAFETY: alle Texte enden mit 0; Desktop und Fenster verschwinden mit dem Test
-            let window = unsafe {
-                let name = w!("SofaSwitchTest");
-                let desktop = CreateDesktopW(name, 0, 0, 0, 0x1000_0000, 0);
-                assert!(SetThreadDesktop(desktop).as_bool());
-                CreateWindowExW(Default::default(), w!("STATIC"), name, WS_POPUP, 0, 0, 50, 50, None, None, None, None)
-            };
-            made.send(window.unwrap().0 as isize).unwrap();
-            // so lange holt es keine Nachrichten ab
-            std::thread::sleep(HANGS);
+            unsafe {
+                let name = PCWSTR(name.as_ptr());
+                assert!(SetThreadDesktop(CreateDesktopW(name, 0, 0, 0, 0x1000_0000, 0)).as_bool());
+                made.send([(); N].map(|()| {
+                    let (style, class) = (Default::default(), w!("STATIC"));
+                    let window = CreateWindowExW(style, class, name, WS_POPUP, 0, 0, 50, 50, None, None, None, None);
+                    window.unwrap().0 as isize
+                }))
+                .unwrap();
+                std::thread::sleep(time);
+                while GetMessageW(&mut Default::default(), None, 0, 0).as_bool() {}
+            }
         });
-        let handle = is_made.recv().unwrap();
-        let whole = Area { left: 0, top: 0, right: 1000, bottom: 1000 };
-        let screen = Screen { gdi: "1".into(), id: "1".into(), whole, work: whole };
-        let there =
-            Screen { gdi: "2".into(), id: "2".into(), whole: whole.shifted(0, 100), work: whole.shifted(0, 100) };
-        let (state, rect) = (State::Normal, rect(handle).unwrap());
-        let window =
-            Window { handle, state, resizable: true, screen: screen.clone(), rect, placement: Default::default() };
-        let started = Instant::now();
-        assert_eq!(window.place_in_time(&there, None, false), None);
+        is_made.recv().unwrap().map(|handle| Window {
+            handle,
+            state: State::Normal,
+            resizable: true,
+            screen: thousand("1", 0),
+            rect: rect(handle).unwrap(),
+            placement: Default::default(),
+        })
+    }
+
+    fn thousand(id: &str, top: i32) -> Screen {
+        let whole = Area { left: 0, top, right: 1000, bottom: top + 1000 };
+        Screen { gdi: id.into(), id: id.into(), whole, work: whole }
+    }
+
+    /// Ein fremdes Programm, das nicht antwortet, hält den Wechsel nicht auf, egal wie viele Fenster es hat.
+    #[test]
+    fn a_program_that_does_not_answer_is_left_behind() {
+        let (all, started) = (hung::<4>(Duration::from_secs(8)).to_vec(), Instant::now());
+        Windows { all, front: HWND::default(), main: None, screens: Vec::new() }.place(true);
         assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    }
+
+    /// Antwortet es erst nach dem Weg zurück, bleiben seine Fenster daheim.
+    #[test]
+    fn a_late_answer_does_not_move_a_window_away_again() {
+        let [late, current] = hung::<2>(Duration::from_secs(3));
+        let there = thousand("2", 100);
+        assert_eq!(late.place_in_time(&there, None, false), None);
+        next_round();
+        assert_eq!(current.place_in_time(&there, None, false), None);
+        let started = Instant::now();
+        while rect(current.handle) == Some(current.rect) {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(rect(late.handle), Some(late.rect));
     }
 
     #[test]
