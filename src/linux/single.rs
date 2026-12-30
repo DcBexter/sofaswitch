@@ -61,7 +61,8 @@ pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
     } else {
         let conf: Conf = settings::load(file).ok().flatten().unwrap_or_default();
         match conf.scenes.iter().find(|scene| scene.name == name) {
-            Some(scene) => switch::to(scene),
+            // ohne Fenster kann niemand antworten
+            Some(scene) => switch::to(scene, || true),
             None => vec![format!("Die Szene „{name}“ gibt es nicht.")],
         }
     };

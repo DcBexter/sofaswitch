@@ -1,4 +1,6 @@
 //! Was eine Szene ist und was davon in den Einstellungen steht. Kennt weder das System noch das Fenster.
+use crate::controller::Wanted;
+use crate::layout::{self, Monitor};
 use rust_bausteine::update;
 use serde::{Deserialize, Serialize};
 
@@ -53,11 +55,21 @@ pub struct Scene {
     pub name: String,
     /// der neue Hauptmonitor; ohne bleibt es der bisherige
     pub monitor: Option<Device>,
+    /// welche Monitore an sind und wo sie liegen; leer heißt, alle bleiben, wie sie sind
+    pub layout: Vec<Monitor>,
+    /// Jemand hat nach dem Umschalten bestätigt, dass ein Bild da ist. Danach fragt das Programm nicht mehr.
+    pub kept: bool,
     /// die neue Standardausgabe; ohne bleibt es die bisherige
     pub sound: Option<Device>,
     pub hotkey: Option<Hotkey>,
     pub move_windows: bool,
     pub move_pointer: bool,
+    /// wechselt von selbst, sobald dieser Controller angeht
+    pub controller: Option<Wanted>,
+    /// und wieder zurück, wenn er so viele Sekunden aus ist; ohne bleibt es dabei
+    pub back_after: Option<u32>,
+    /// Wechselt, wenn man diese Tasten auf einem Controller hält; 0 heißt keine.
+    pub buttons: u16,
     /// Programm, Verknüpfung oder Adresse wie `steam://…`; leer heißt keines
     pub program: String,
     pub arguments: String,
@@ -68,10 +80,15 @@ impl Default for Scene {
         Self {
             name: String::new(),
             monitor: None,
+            layout: Vec::new(),
+            kept: false,
             sound: None,
             hotkey: None,
             move_windows: true,
             move_pointer: true,
+            controller: None,
+            back_after: Some(30),
+            buttons: 0,
             program: String::new(),
             arguments: String::new(),
         }
@@ -79,19 +96,27 @@ impl Default for Scene {
 }
 
 impl Scene {
-    /// Gilt sie gerade? Eine Szene, die weder Monitor noch Ton ändert, gilt nie.
+    /// Ändert sie etwas an den Monitoren?
+    pub fn has_monitors(&self) -> bool {
+        self.monitor.is_some() || !self.layout.is_empty()
+    }
+
+    /// Gilt sie gerade? Eine Szene, die weder Monitore noch Ton ändert, gilt nie.
     pub fn is_active(&self, now: &Now) -> bool {
-        let same = |wanted: &Option<Device>, all: &[Device], current: &Option<String>| match wanted {
-            Some(device) => device.find(all).is_some_and(|found| Some(&found.id) == current.as_ref()),
-            None => true,
-        };
-        (self.monitor.is_some() || self.sound.is_some())
-            && same(&self.monitor, &now.monitors, &now.monitor)
-            && same(&self.sound, &now.sounds, &now.sound)
+        let monitors = !self.has_monitors()
+            || layout::plan(&now.monitors, self).is_some_and(|plan| layout::is_same(&plan.monitors, &now.monitors));
+        let sound = self
+            .sound
+            .as_ref()
+            .is_none_or(|device| device.find(&now.sounds).is_some_and(|found| Some(&found.id) == now.sound.as_ref()));
+        (self.has_monitors() || self.sound.is_some()) && monitors && sound
     }
 
     /// „spiel“ für `C:\Spiele\spiel.exe`, eine Adresse bleibt ganz
     pub fn program_name(&self) -> &str {
+        if let Some((_, name)) = BIG_PICTURE.iter().find(|entry| entry.0 == self.program) {
+            return name;
+        }
         if self.program.contains("://") {
             return &self.program;
         }
@@ -100,15 +125,27 @@ impl Scene {
     }
 }
 
+/// Der Sofamodus von Steam: Adresse und Beschriftung.
+pub const BIG_PICTURE: [(&str, &str); 2] = [
+    ("steam://open/bigpicture", "Steam Big Picture öffnen"),
+    ("steam://close/bigpicture", "Steam Big Picture schließen"),
+];
+
 /// Was gerade angeschlossen und eingestellt ist.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
-    pub monitors: Vec<Device>,
+    /// auch die, die aus sind
+    pub monitors: Vec<Monitor>,
     pub sounds: Vec<Device>,
-    /// Kennung des Hauptmonitors
-    pub monitor: Option<String>,
     /// Kennung der Standardausgabe
     pub sound: Option<String>,
+    pub controllers: Vec<Device>,
+}
+
+impl Now {
+    pub fn main(&self) -> Option<&Monitor> {
+        self.monitors.iter().find(|monitor| monitor.main)
+    }
 }
 
 /// Ein Hinweis, die Aufschrift des Knopfs daneben und was er tut.
@@ -139,7 +176,7 @@ pub struct Conf {
 }
 
 /// Ein Rechteck auf dem Desktop: links, oben, rechts, unten.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Area {
     pub left: i32,
     pub top: i32,
@@ -154,6 +191,10 @@ impl Area {
 
     pub fn height(self) -> i32 {
         self.bottom - self.top
+    }
+
+    pub fn shifted(self, across: i32, down: i32) -> Area {
+        Area { left: self.left + across, top: self.top + down, right: self.right + across, bottom: self.bottom + down }
     }
 
     pub fn center(self) -> (i32, i32) {
@@ -216,11 +257,17 @@ mod tests {
 
     #[test]
     fn a_scene_is_active_when_all_it_changes_fits() {
+        let monitor = |id: &str, name: &str| Monitor {
+            device: device(id, name),
+            on: true,
+            main: id == "1",
+            ..Default::default()
+        };
         let now = Now {
-            monitors: vec![device("1", "LG"), device("2", "TV")],
+            monitors: vec![monitor("1", "LG"), monitor("2", "TV")],
             sounds: vec![device("a", "Speakers"), device("b", "TV")],
-            monitor: Some("1".into()),
             sound: Some("a".into()),
+            ..Default::default()
         };
         let mut scene = Scene { monitor: Some(device("1", "LG")), ..Default::default() };
         assert!(scene.is_active(&now));
@@ -255,6 +302,7 @@ mod tests {
         assert_eq!(named(r"C:\Spiele\Mein Spiel.v2.exe"), "Mein Spiel.v2");
         assert_eq!(named("steam://rungameid/1"), "steam://rungameid/1");
         assert_eq!(named(""), "");
+        assert_eq!(named(BIG_PICTURE[0].0), "Steam Big Picture öffnen");
     }
 
     #[test]

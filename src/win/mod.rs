@@ -1,5 +1,6 @@
 //! Alles, was nur für Windows gilt. `linux` hat dieselben Teile mit denselben Namen.
 pub mod autostart;
+pub mod controllers;
 pub mod desktop;
 pub mod display;
 pub mod keys;
@@ -12,6 +13,8 @@ use crate::scene::Limits;
 
 pub const START_WITH: &str = "Mit Windows starten";
 pub const NO_HOTKEY: &str = "Dieses Tastenkürzel benutzt schon eine andere Szene oder ein anderes Programm.";
+/// bei der Eingabe von Tasten auf dem Controller
+pub const BUTTONS_NOTE: Option<&str> = Some("Geht mit Controllern von Xbox und solchen, die sich so verhalten.");
 /// für die Auswahl eines Programms
 pub const PROGRAMS: &[&str] = &["exe", "lnk", "bat", "cmd", "url"];
 

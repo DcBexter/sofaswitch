@@ -1,6 +1,6 @@
-//! Der Hauptmonitor in GNOME und Cinnamon, über `DisplayConfig` ihrer Fensterverwaltung.
+//! Die Monitore in GNOME und Cinnamon, über `DisplayConfig` ihrer Fensterverwaltung.
 use super::bus;
-use super::display::Monitor;
+use crate::layout::Monitor;
 use crate::scene::{Area, Device};
 use std::collections::HashMap;
 use zbus::blocking::Proxy;
@@ -51,6 +51,21 @@ fn current(monitor: &Physical) -> Option<&Mode> {
     monitor.1.iter().find(|mode| is_set(&mode.6, "is-current"))
 }
 
+fn preferred(monitor: &Physical) -> Option<&Mode> {
+    monitor.1.iter().find(|mode| is_set(&mode.6, "is-preferred")).or(monitor.1.first())
+}
+
+/// Der Modus, der dem gewünschten am nächsten kommt. Kennt der Monitor die Auflösung nicht mehr, sein liebster.
+fn closest<'a>(monitor: &'a Physical, wanted: &Monitor) -> Option<&'a Mode> {
+    let far = |mode: &&Mode| (mode.3 * 1000.0 - f64::from(wanted.rate)).abs();
+    let same_size = monitor.1.iter().filter(|mode| (mode.1 as u32, mode.2 as u32) == (wanted.width, wanted.height));
+    same_size.min_by(|a, b| far(a).total_cmp(&far(b))).or_else(|| preferred(monitor))
+}
+
+fn id((connector, vendor, product, serial): &Spec) -> String {
+    [connector, vendor, product, serial].map(String::as_str).join(":")
+}
+
 fn name((spec, _, props): &Physical) -> String {
     let (connector, _, product, _) = spec;
     if is_set(props, "is-builtin") {
@@ -66,27 +81,34 @@ fn name((spec, _, props): &Physical) -> String {
 
 fn list((_, physical, logical, props): &State) -> Vec<Monitor> {
     let is_physical = number(props, "layout-mode") == Some(PHYSICAL);
+    let look = |monitor: &Physical, mode: &Mode, scale: f64, turned: u32| {
+        let shown = if is_physical { 1.0 } else { scale };
+        let size = [mode.1, mode.2].map(|side| (f64::from(side) / shown).round() as i32);
+        let [right, bottom] = if turned % 2 == 1 { [size[1], size[0]] } else { size };
+        Monitor {
+            device: Device { id: id(&monitor.0), name: name(monitor) },
+            port: monitor.0.0.clone(),
+            area: Area { left: 0, top: 0, right, bottom },
+            width: mode.1 as u32,
+            height: mode.2 as u32,
+            rate: (mode.3 * 1000.0).round() as u32,
+            turned,
+            scale,
+            ..Default::default()
+        }
+    };
     let mut all = Vec::new();
     for (x, y, scale, turned, main, specs, _) in logical {
         // gespiegelte Monitore teilen sich eine Fläche, für Szenen zählt der erste
-        let Some(monitor) = specs.first().and_then(|spec| physical.iter().find(|monitor| monitor.0 == *spec)) else {
-            continue;
-        };
-        let Some(mode) = current(monitor) else { continue };
-        let scale = if is_physical { 1.0 } else { *scale };
-        let size = [mode.1, mode.2].map(|side| (f64::from(side) / scale).round() as i32);
-        let [width, height] = if turned % 2 == 1 { [size[1], size[0]] } else { size };
-        let (connector, vendor, product, serial) = &monitor.0;
-        all.push(Monitor {
-            device: Device {
-                id: [connector, vendor, product, serial].map(String::as_str).join(":"),
-                name: name(monitor),
-            },
-            connector: connector.clone(),
-            area: Area { left: *x, top: *y, right: x + width, bottom: y + height },
-            main: *main,
-        });
+        let monitor = specs.first().and_then(|spec| physical.iter().find(|monitor| monitor.0 == *spec));
+        if let Some((monitor, mode)) = monitor.and_then(|monitor| Some((monitor, current(monitor)?))) {
+            let found = look(monitor, mode, *scale, *turned);
+            all.push(Monitor { on: true, main: *main, area: found.area.shifted(*x, *y), ..found });
+        }
     }
+    let is_off = |monitor: &&Physical| !logical.iter().any(|logical| logical.5.contains(&monitor.0));
+    let off = physical.iter().filter(is_off).filter_map(|monitor| Some((monitor, preferred(monitor)?)));
+    all.extend(off.map(|(monitor, mode)| look(monitor, mode, mode.4, 0)));
     all
 }
 
@@ -94,9 +116,9 @@ pub fn monitors(service: &Service) -> Result<Vec<Monitor>, String> {
     let mut all = list(&state(service)?);
     // GNOME 50 nennt jeden Monitor Hauptmonitor. Xwayland weiß es richtig, mit denselben Namen für die Anschlüsse.
     if all.iter().filter(|monitor| monitor.main).count() > 1
-        && let Some(main) = super::x11::monitors()?.into_iter().find(Monitor::is_main)
+        && let Some(main) = super::x11::monitors()?.into_iter().find(|monitor| monitor.main)
     {
-        all.iter_mut().for_each(|monitor| monitor.main = monitor.connector == main.connector);
+        all.iter_mut().for_each(|monitor| monitor.main = monitor.port == main.port);
     }
     Ok(all)
 }
@@ -104,10 +126,9 @@ pub fn monitors(service: &Service) -> Result<Vec<Monitor>, String> {
 type NewMonitor<'a> = (&'a str, &'a str, HashMap<&'a str, Value<'a>>);
 type NewLogical<'a> = (i32, i32, f64, u32, bool, Vec<NewMonitor<'a>>);
 
-/// Alles bleibt, nur der Hauptmonitor wechselt.
-fn with_main<'a>((_, physical, logical, _): &'a State, main: &str) -> Vec<NewLogical<'a>> {
-    let again = |spec: &Spec| -> Option<NewMonitor<'a>> {
-        let monitor = physical.iter().find(|monitor| monitor.0 == *spec)?;
+/// Ein Eintrag für jeden Monitor, der an sein soll. Wer schon richtig läuft, behält sein Bild und die, die es spiegeln.
+fn arranged<'a>((_, physical, logical, _): &'a State, wanted: &[Monitor]) -> Vec<NewLogical<'a>> {
+    let settings = |monitor: &'a Physical, mode: &'a Mode| -> NewMonitor<'a> {
         // sonst schaltete der Wechsel etwa HDR ab
         let keep = [("color-mode", "color-mode"), ("rgb-range", "rgb-range")];
         let mut props: HashMap<&str, Value> =
@@ -115,18 +136,27 @@ fn with_main<'a>((_, physical, logical, _): &'a State, main: &str) -> Vec<NewLog
         if let Some(value) = monitor.2.get("is-underscanning").and_then(|value| bool::try_from(value).ok()) {
             props.insert("underscanning", Value::from(value));
         }
-        Some((&monitor.0.0, &current(monitor)?.0, props))
+        (&monitor.0.0, &mode.0, props)
     };
-    let shows = |specs: &[Spec]| specs.iter().any(|spec| spec.0 == main);
-    logical
-        .iter()
-        .map(|(x, y, scale, turned, _, specs, _)| {
-            (*x, *y, *scale, *turned, shows(specs), specs.iter().filter_map(again).collect())
-        })
-        .collect()
+    let one = |wanted: &Monitor| -> Option<NewLogical<'a>> {
+        let own = physical.iter().find(|monitor| monitor.0.0 == wanted.port)?;
+        let now = logical.iter().find(|logical| logical.5.first() == Some(&own.0));
+        let mode = closest(own, wanted)?;
+        let keeps = now.is_some() && current(own).is_some_and(|now| now.0 == mode.0);
+        let specs = if keeps { now?.5.as_slice() } else { std::slice::from_ref(&own.0) };
+        let monitors = specs.iter().filter_map(|spec| {
+            let monitor = physical.iter().find(|monitor| monitor.0 == *spec)?;
+            Some(settings(monitor, if monitor.0 == own.0 { mode } else { current(monitor)? }))
+        });
+        // GNOME nimmt nur Skalierungen, die es selbst vorschlägt
+        let far = |scale: &&f64| (**scale - wanted.scale).abs();
+        let scale = mode.5.iter().min_by(|a, b| far(a).total_cmp(&far(b))).copied().unwrap_or(mode.4);
+        Some((wanted.area.left, wanted.area.top, scale, wanted.turned, wanted.main, monitors.collect()))
+    };
+    wanted.iter().filter(|monitor| monitor.on).filter_map(one).collect()
 }
 
-pub fn make_main(service: &Service, connector: &str) -> Result<(), String> {
+pub fn apply(service: &Service, wanted: &[Monitor]) -> Result<(), String> {
     let state = state(service)?;
     let mut props: HashMap<&str, Value> = HashMap::new();
     if is_set(&state.3, "supports-changing-layout-mode")
@@ -134,9 +164,9 @@ pub fn make_main(service: &Service, connector: &str) -> Result<(), String> {
     {
         props.insert("layout-mode", Value::from(mode));
     }
-    let wanted = (state.0, TEMPORARY, with_main(&state, connector), props);
+    let wanted = (state.0, TEMPORARY, arranged(&state, wanted), props);
     let done: zbus::Result<()> = proxy(service)?.call("ApplyMonitorsConfig", &wanted);
-    done.map_err(|error| format!("Der Desktop hat den neuen Hauptmonitor abgelehnt. ({error})"))
+    done.map_err(|error| format!("Der Desktop hat die Anordnung der Monitore abgelehnt. ({error})"))
 }
 
 #[cfg(test)]
@@ -180,9 +210,27 @@ mod tests {
     #[test]
     fn only_the_main_monitor_changes() {
         let state = example();
-        let new = with_main(&state, "HDMI-1");
+        let mut wanted = list(&state);
+        wanted.iter_mut().for_each(|monitor| monitor.main = monitor.port == "HDMI-1");
+        let new = arranged(&state, &wanted);
         assert_eq!((new[0].4, new[1].4), (false, true));
         assert_eq!((new[1].0, new[1].2, new[1].5[0].1), (1440, 2.0, "c"));
         assert_eq!(new[0].5[0].2.get("color-mode"), Some(&Value::from(1u32)));
+    }
+
+    #[test]
+    fn a_monitor_goes_off_and_on_again() {
+        let mut state = example();
+        let both = list(&state);
+        let mut only_pc = both.clone();
+        only_pc[1].on = false;
+        assert_eq!(arranged(&state, &only_pc).len(), 1);
+        // aus steht er in keinem Eintrag mehr, aber noch in der Liste
+        state.2.pop();
+        state.1[1].1[1].6 = Props::new();
+        let now = list(&state);
+        assert_eq!((now.len(), now[1].on, now[1].port.as_str()), (2, false, "HDMI-1"));
+        let new = arranged(&state, &both);
+        assert_eq!((new[1].0, new[1].2, new[1].5[0].1), (1440, 2.0, "c"));
     }
 }

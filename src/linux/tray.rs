@@ -102,6 +102,11 @@ impl Shared {
         }
     }
 
+    /// Wie `show_window`, unter Windows geht das nicht aus jedem Thread.
+    pub fn show(&self) {
+        self.show_window();
+    }
+
     pub fn start_tray(&'static self) {
         let (orders, wanted) = channel();
         let _ = self.tray.orders.set(orders);
@@ -286,6 +291,11 @@ impl ksni::Tray for Icon {
             all.push(StandardItem { label: "Noch keine Szene".into(), enabled: false, ..Default::default() }.into());
         }
         all.push(MenuItem::Separator);
+        if self.shared.can_undo() {
+            let undo = Box::new(|icon: &mut Self| icon.shared.undo());
+            let label = "Letzten Wechsel rückgängig machen".into();
+            all.push(StandardItem { label, activate: undo, ..Default::default() }.into());
+        }
         let edit = Box::new(|icon: &mut Self| icon.shared.show_window());
         all.push(StandardItem { label: "Szenen bearbeiten …".into(), activate: edit, ..Default::default() }.into());
         let toggle = Box::new(|icon: &mut Self| match autostart::set(!icon.autostart) {

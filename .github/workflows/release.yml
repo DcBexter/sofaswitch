@@ -139,9 +139,9 @@ jobs:
         env:
           NAME: Szenenwechsel
           PROGRAMM: szenenwechsel
-          # pactl für den Ton steckt in pulseaudio-utils, auch wenn PipeWire läuft
-          DEB_RECOMMENDS: pulseaudio-utils, fontconfig, dbus, xdg-utils, xdg-desktop-portal | zenity, pkexec | policykit-1
-          RPM_RECOMMENDS: pulseaudio-utils, fontconfig, xdg-utils, xdg-desktop-portal, polkit
+          # pactl für den Ton steckt in pulseaudio-utils, auch wenn PipeWire läuft, xrandr in x11-xserver-utils
+          DEB_RECOMMENDS: pulseaudio-utils, x11-xserver-utils, fontconfig, dbus, xdg-utils, xdg-desktop-portal | zenity, pkexec | policykit-1
+          RPM_RECOMMENDS: pulseaudio-utils, xrandr, fontconfig, xdg-utils, xdg-desktop-portal, polkit
           DATEIEN: |
             packaging/gnome/metadata.json usr/share/gnome-shell/extensions/szenenwechsel@dcbexter.github.io
             packaging/gnome/extension.js usr/share/gnome-shell/extensions/szenenwechsel@dcbexter.github.io

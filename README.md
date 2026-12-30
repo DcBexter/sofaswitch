@@ -9,10 +9,10 @@
 <a href="https://ko-fi.com/DcBexter"><img src="https://img.shields.io/badge/Ko--fi-unterst%C3%BCtzen-FF5E5B?logo=kofi&amp;logoColor=white" alt="Ko-fi"></a>
 </p>
 
-<p align="center"><b>Schaltet Hauptmonitor, Ton und Fenster mit einem Klick oder Tastenkürzel um</b><br>
+<p align="center"><b>Schaltet Monitore, Ton und Fenster mit einem Klick oder Tastenkürzel um</b><br>
 Für Windows und Linux, kostenlos und ohne Anmeldung</p>
 
-Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher sitzen: Eine Szene merkt sich Hauptmonitor und Tonausgabe. Ein Klick oder ein Tastenkürzel stellt beides um, und die offenen Fenster und der Mauszeiger kommen mit.
+Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher sitzen: Eine Szene merkt sich, welche Monitore an sind, welcher der Hauptmonitor ist und wo der Ton herauskommt. Ein Klick oder ein Tastenkürzel stellt alles um, und die offenen Fenster und der Mauszeiger kommen mit. Ist der Fernseher in einer Szene aus, bleibt dort auch kein Fenster unsichtbar liegen.
 
 ## Herunterladen
 
@@ -25,13 +25,14 @@ Für alle, die am selben Computer mal am Schreibtisch und mal vor dem Fernseher 
 ## So geht’s
 
 1. **Neue Szene** anklicken und einen Namen vergeben, etwa „Schreibtisch“. Hauptmonitor und Ton sind schon so ausgewählt, wie sie gerade eingestellt sind.
-2. Auf Wunsch ein Tastenkürzel festlegen und ein Programm, das mit der Szene startet.
-3. Eine zweite Szene für den anderen Platz anlegen, etwa „Fernseher“.
-4. Wechseln: mit dem Tastenkürzel oder mit einem Klick auf das Symbol im Infobereich neben der Uhr. Windows versteckt neue Symbole hinter dem kleinen Pfeil, von dort lässt es sich in die Taskleiste ziehen.
+2. Soll die Szene Monitore ein- oder ausschalten, bei **Monitore** den Haken setzen, abwählen, was aus sein soll, und die übrigen mit der Maus so ziehen, wie sie stehen.
+3. Auf Wunsch festlegen, womit die Szene startet: mit einem Tastenkürzel, mit einem Controller, der angeht, oder mit Tasten auf dem Controller. Dazu passt ein Programm, das mitstartet, etwa Steam Big Picture.
+4. Eine zweite Szene für den anderen Platz anlegen, etwa „Fernseher“.
+5. Wechseln: mit dem Tastenkürzel oder mit einem Klick auf das Symbol im Infobereich neben der Uhr. Windows versteckt neue Symbole hinter dem kleinen Pfeil, von dort lässt es sich in die Taskleiste ziehen.
 
 ## Was unter Linux geht
 
-Hauptmonitor, Ton und das Starten eines Programms gehen auf allen fünf Desktops. Beim Rest kommt es darauf an, was der Desktop erlaubt:
+Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf Desktops. Beim Rest kommt es darauf an, was der Desktop erlaubt:
 
 | Desktop | Fenster ziehen mit | Mauszeiger zieht mit | Tastenkürzel | Symbol im Infobereich |
 | --- | --- | --- | --- | --- |
@@ -48,9 +49,13 @@ Hauptmonitor, Ton und das Starten eines Programms gehen auf allen fünf Desktops
 
 ## Gut zu wissen
 
-- **Anordnung:** Alle Monitore bleiben an und behalten Anordnung, Auflösung und Bildrate. Es wechselt nur, welcher der Hauptmonitor ist.
-- **Fenster:** Mit umziehen die Fenster vom bisherigen Hauptmonitor, alle anderen bleiben, wo sie sind. Unter Windows bleiben auch die von Programmen mit Administratorrechten und auf anderen virtuellen Desktops stehen.
+- **Anordnung:** Ohne Haken bei **Monitore** bleiben alle an und behalten Anordnung, Auflösung und Bildrate, nur der Hauptmonitor wechselt. Mit Haken gilt, was beim Speichern eingestellt war. **Wie jetzt** übernimmt den aktuellen Stand neu.
+- **Kein Bild?** Schaltet eine Szene zum ersten Mal Monitore ein oder aus, fragt das Programm, ob alles gut zu sehen ist. Ohne Antwort ist nach 20 Sekunden alles wieder wie vorher. Später führt **Letzten Wechsel rückgängig machen** zurück, im Fenster und im Infobereich.
+- **Fenster:** Mit umziehen die Fenster vom bisherigen Hauptmonitor und die von Monitoren, die ausgehen. Geht so ein Monitor wieder an, kommen sie dorthin zurück, in GNOME nur die, die jemand selbst dorthin gezogen hatte. Alle anderen bleiben, wo sie sind. Unter Windows bleiben auch die von Programmen mit Administratorrechten und auf anderen virtuellen Desktops stehen.
 - **Fernseher aus?** Ist der Monitor einer Szene gerade nicht zu finden, ändert sich nichts, und das Programm sagt Bescheid.
+- **Controller:** Jede Szene kann auf einen bestimmten hören, auf jeden per Bluetooth, auf jeden per USB oder auf jeden. So startet der eine den Fernseher und der andere den Schreibtisch, oder derselbe je nachdem, ob er am Kabel hängt. Passen mehrere Szenen, fragt das Programm nach, das geht mit Steuerkreuz, A und B vom Sofa aus.
+- **Controller wieder aus?** Je Szene geht es nach 10 Sekunden bis 5 Minuten zurück oder gar nicht. Kommt er vorher wieder oder hat inzwischen jemand selbst etwas umgestellt, bleibt alles.
+- **Empfänger, der immer steckt?** Dann merkt der Computer oft nicht, wann der Controller angeht. Dafür gibt es die Tasten auf dem Controller, etwa Ansicht + Menü eine Sekunde halten. Unter Windows geht das mit Controllern von Xbox und solchen, die sich so verhalten.
 - **Im Hintergrund:** Schließt man das Fenster, läuft das Programm im Infobereich weiter. Beenden lässt es sich dort im Menü.
 - **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. Unter **Hilfe → Über Szenenwechsel** lassen sich auch frühere wählen.
 - **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Hilfe → Über Szenenwechsel** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
@@ -60,8 +65,8 @@ Hauptmonitor, Ton und das Starten eines Programms gehen auf allen fünf Desktops
 
 <table>
 <tr>
-<td width="50%" align="center"><img src="packaging/bildschirm.png" alt="Drei Szenen mit Monitor, Ton und Tastenkürzel, eine davon ist aktiv"><br><b>Alle Szenen auf einen Blick</b><br>Man sieht, was gerade gilt und welches Tastenkürzel wohin führt.</td>
-<td width="50%" align="center"><img src="packaging/szene.png" alt="Dialog mit Hauptmonitor, Ton, Tastenkürzel und Programm einer Szene"><br><b>In einer Minute eingerichtet</b><br>Monitor und Ton auswählen, Tasten drücken, fertig.</td>
+<td width="50%" align="center"><img src="packaging/bildschirm.png" alt="Drei Szenen mit Monitoren, Ton und Tastenkürzel, eine davon ist aktiv"><br><b>Alle Szenen auf einen Blick</b><br>Man sieht, was gerade gilt, was an- und ausgeht und welches Tastenkürzel wohin führt.</td>
+<td width="50%" align="center"><img src="packaging/szene.png" alt="Dialog einer Szene, in dem man Monitore abwählt und mit der Maus anordnet"><br><b>In einer Minute eingerichtet</b><br>Monitore an- oder abwählen, mit der Maus anordnen, Ton auswählen, fertig.</td>
 </tr>
 </table>
 
