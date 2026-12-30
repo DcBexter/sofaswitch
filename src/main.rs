@@ -286,18 +286,18 @@ fn stay(file: PathBuf, is_hidden: bool) {
     };
     text::set_language(&conf.language);
     let (open, wanted) = channel();
-    if !is_hidden || note.is_some() {
-        let _ = open.send(());
-    }
     let shared = Shared::new(file, conf, open);
     let _end = End(shared);
     shared.start();
-    // ohne Infobereich wäre das Programm nach dem Schließen nicht mehr zu erreichen
+    // sonst liefe es unsichtbar, und niemand käme mehr heran
+    if !is_hidden || note.is_some() || !shared.is_reachable() {
+        shared.open_window();
+    }
     while wanted.recv().is_ok() {
         // wer mehrmals klickt, meint ein Fenster
         wanted.try_iter().for_each(drop);
         show(shared, note.take(), None);
-        if REPLACED.load(Relaxed) || !shared.is_running() {
+        if REPLACED.load(Relaxed) || !shared.is_reachable() {
             break;
         }
         shared.tell_it_stays();

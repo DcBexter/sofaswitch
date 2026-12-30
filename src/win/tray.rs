@@ -101,7 +101,8 @@ impl Shared {
     /// Hier findet Windows das Fenster selbst.
     pub fn window_is(&self, _: &eframe::egui::Context) {}
 
-    pub fn is_running(&self) -> bool {
+    /// Kommt jemand ohne Fenster noch an das Programm heran? Das Symbol und ein zweiter Start brauchen beide den Infobereich.
+    pub fn is_reachable(&self) -> bool {
         self.tray.handle.load(Relaxed) != 0
     }
 
@@ -110,7 +111,7 @@ impl Shared {
     }
 
     fn post(&self, message: u32, with: usize) {
-        if self.is_running() {
+        if self.is_reachable() {
             // SAFETY: ohne Zeiger; das Fenster lebt so lange wie das Programm
             let _ = unsafe { PostMessageW(Some(self.handle()), message, WPARAM(with), LPARAM(0)) };
         }
@@ -403,7 +404,7 @@ fn wide<const N: usize>(text: &str) -> [u16; N] {
 }
 
 unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let Some(shared) = Shared::get().filter(|shared| shared.is_running()) else {
+    let Some(shared) = Shared::get().filter(|shared| shared.is_reachable()) else {
         // SAFETY: gibt nur weiter, was Windows geschickt hat
         return unsafe { DefWindowProcW(window, message, w, l) };
     };

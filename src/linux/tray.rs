@@ -86,9 +86,10 @@ impl Shared {
         self.order(Order::Tell);
     }
 
-    /// Auch ohne Infobereich: Ein zweiter Start öffnet das Fenster wieder.
-    pub fn is_running(&self) -> bool {
-        self.tray.orders.get().is_some()
+    /// Kommt jemand ohne Fenster noch an das Programm heran? Auch ohne Infobereich öffnet es ein zweiter Start wieder,
+    /// aber nur über den D-Bus.
+    pub fn is_reachable(&self) -> bool {
+        self.tray.orders.get().is_some() && bus().is_ok()
     }
 
     /// Das Symbol verschwindet von selbst mit dem Programm.
