@@ -54,6 +54,10 @@ wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13", features = ["randr"] }
 zbus = "5"
 
+# Fenster ohne Bildschirm testen, dieselbe Fassung wie eframe
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe"] }
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }
 
