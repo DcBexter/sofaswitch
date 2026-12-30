@@ -1,3 +1,23 @@
+## Neu in 0.4.0
+
+- Unter Windows steht bei **Startet mit** jetzt der Controller selbst statt des Bluetooth-Adapters. So lassen sich auch mehrere Controller am selben Adapter unterscheiden. Wer schon den Adapter ausgewählt hat, wählt bitte den Controller neu aus.
+- **Der Ton zieht sofort mit um.** Bisher wartete er, bis jemand bestätigt hatte, dass ein Bild zu sehen ist, und blieb ohne Antwort im falschen Raum. Für die Antwort ist jetzt eine Minute Zeit statt 20 Sekunden.
+- Der Ton eines ausgeschalteten Fernsehers gilt nicht mehr als Fehler, wenn die Szene den Fernseher selbst einschaltet, und lässt sich auch auswählen, solange der Fernseher aus ist, sobald ihn eine Szene benutzt.
+- **Auf Englisch:** SofaSwitch spricht jetzt Deutsch und Englisch, von selbst wie das System.
+- **Einstellungen:** Sprache, helles oder dunkles Aussehen, Start mit Windows und die Suche nach Updates stehen an einem Ort.
+- Unter Windows öffnet ein Doppelklick auf das Symbol im Infobereich das Fenster.
+- **Nach Updates suchen** steht jetzt auch im Menü des Symbols, unter Windows und Linux.
+
+## New in 0.4.0
+
+- On Windows, **Startet mit** now lists the controller itself instead of the Bluetooth adapter, so several controllers on the same adapter can be told apart. If you had picked the adapter, please pick your controller again.
+- **The sound moves right away.** Until now it waited until someone confirmed that there is a picture, and without an answer it stayed in the wrong room. There is now a minute for the answer instead of 20 seconds.
+- The sound of a TV that is off no longer counts as an error when the scene turns the TV on itself, and once a scene uses it, it can be chosen even while the TV is off.
+- **In English:** SofaSwitch now speaks English and German, by itself like the system.
+- **Settings:** Language, light or dark look, starting with Windows and the search for updates are in one place.
+- On Windows, a double-click on the tray icon opens the window.
+- **Nach Updates suchen** (look for updates) is now in the menu of the tray icon too, on Windows and Linux.
+
 ## Neu in 0.3.0
 
 - **Monitore ein- und ausschalten:** Eine Szene kann jetzt festlegen, welche Monitore an sind, etwa nur der Fernseher oder nur der Schreibtisch. Was auf einem Monitor offen war, der ausgeht, kommt auf den Hauptmonitor statt unsichtbar liegen zu bleiben.
