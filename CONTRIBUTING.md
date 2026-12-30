@@ -9,9 +9,9 @@ cargo fmt
 cargo clippy --all-targets -- -D warnings
 ```
 
-Für Bilder der Oberfläche: `szenenwechsel --screenshot bild.png`. Es zeigt erfundene Geräte.
+Für Bilder der Oberfläche: `szenenwechsel --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene. Beide zeigen erfundene Geräte.
 
-`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor und jedes Audiogerät und wieder zurück.
+`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten.
 
 Alles, was vom System abhängt, steht in `src/win` und `src/linux`, mit denselben Namen in beiden. Unter Linux kommt es außerdem auf den Desktop an: `src/linux/mod.rs` erkennt ihn, und `limits` sagt, was dort nicht geht.
 

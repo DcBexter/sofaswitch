@@ -5,10 +5,14 @@
 //! - `--quit` beendet das laufende Programm, das braucht das Setup
 //! - `--replace` wartet, bis die Version davor beendet ist, so startet die Update-Funktion die neue
 //! - `--scene Name` wechselt unter Linux zu einer Szene, für Tastenkürzel in den Einstellungen des Desktops
-//! - `--screenshot bild.png` speichert ein Bild des Fensters mit erfundenen Geräten und beendet das Programm
+//! - `--screenshot bild.png` speichert ein Bild des Fensters mit erfundenen Geräten und beendet das Programm, mit
+//!   `--dialog` eines vom Dialog einer Szene
 //!
 //! Aussehen, Einstellungen und Updates kommen aus https://github.com/DcBexter/rust-bausteine.
+mod arrange;
+mod controller;
 mod key_names;
+mod layout;
 mod messages;
 mod scene;
 mod shared;
@@ -19,9 +23,10 @@ mod system;
 mod ui;
 
 use eframe::egui;
+use layout::Monitor;
 use rust_bausteine::settings;
 use rust_bausteine::update::{Program, TEXTS};
-use scene::{Conf, Device, Hotkey, Now, Scene};
+use scene::{Area, Conf, Device, Hotkey, Now, Scene};
 use shared::Shared;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -58,7 +63,7 @@ pub static REPLACED: AtomicBool = AtomicBool::new(false);
 /// Die deutsche Fassung der Texte aus dem Update-Fenster.
 fn german(english: &'static str) -> &'static str {
     if english == ABOUT {
-        return "Schaltet Hauptmonitor, Ton und Fenster mit einem Klick oder Tastenkürzel um";
+        return "Schaltet Monitore, Ton und Fenster mit einem Klick oder Tastenkürzel um";
     }
     TEXTS.iter().find(|text| text.0 == english).map_or(english, |text| text.1)
 }
@@ -115,7 +120,7 @@ fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, No
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png")).expect("icon.png");
     let viewport = egui::ViewportBuilder::default()
         // so hoch, dass der Dialog einer Szene ganz zu sehen ist
-        .with_inner_size([760.0, 560.0])
+        .with_inner_size([760.0, 720.0])
         .with_min_inner_size([560.0, 480.0])
         .with_icon(icon.clone())
         // so findet Linux den Starter und damit Symbol und Namen
@@ -129,6 +134,7 @@ fn show(shared: &'static Shared, note: Option<String>, shot: Option<(PathBuf, No
     );
     shared.is_open.store(false, Relaxed);
     shared.updating.store(false, Relaxed);
+    shared.listen(false, false);
     // falls das Fenster mitten in der Eingabe eines Tastenkürzels zuging
     shared.pause_hotkeys(false);
     if let Err(error) = run {
@@ -150,28 +156,50 @@ fn value_of(args: &[String], name: &str) -> Option<String> {
 /// Für das Bild in der README: nichts vom eigenen Rechner.
 fn example() -> (Conf, Now) {
     let device = |name: &str| Device { id: name.into(), name: name.into() };
-    let (desk, tv) = (device("Monitor am Schreibtisch"), device("Fernseher"));
-    let (speakers, tv_sound) = (device("Lautsprecher"), device("Fernseher (HDMI)"));
-    let hotkey = |key| Some(Hotkey { ctrl: true, alt: true, key, ..Default::default() });
-    let scene = |name: &str, monitor: &Device, sound: &Device, key, program: &str| Scene {
-        name: name.into(),
-        monitor: Some(monitor.clone()),
-        sound: Some(sound.clone()),
-        hotkey: hotkey(key),
-        program: program.into(),
+    let monitor = |name: &str, on, main, left, width, height, rate| Monitor {
+        device: device(name),
+        on,
+        main,
+        area: Area { left, top: 0, right: left + width, bottom: height },
+        width: width as u32,
+        height: height as u32,
+        rate,
+        scale: 1.0,
         ..Default::default()
     };
-    let scenes = vec![
-        scene("Schreibtisch", &desk, &speakers, 0x53, ""),
-        scene("Wohnzimmer", &tv, &tv_sound, 0x57, ""),
-        scene("Filmabend", &tv, &tv_sound, 0x46, r"C:\Program Files\VLC\VLC.exe"),
-    ];
-    let now = Now {
-        monitor: Some(desk.id.clone()),
-        sound: Some(speakers.id.clone()),
-        monitors: vec![desk, tv],
-        sounds: vec![speakers, tv_sound],
+    let desk = monitor("Monitor am Schreibtisch", true, true, 0, 2560, 1440, 144_000);
+    let side = monitor("Zweiter Monitor", true, false, 2560, 1920, 1080, 60_000);
+    let tv = monitor("Fernseher", false, false, 4480, 3840, 2160, 120_000);
+    let (speakers, tv_sound) = (device("Lautsprecher"), device("Fernseher (HDMI)"));
+    let hotkey = |key| Some(Hotkey { ctrl: true, alt: true, key, ..Default::default() });
+    let monitors = vec![desk, side, tv];
+    let scene = |name: &str, on: [bool; 3], sound: &Device, key, program: &str| {
+        let main = on.iter().position(|on| *on).unwrap_or(0);
+        let mut layout = monitors.clone();
+        for (at, monitor) in layout.iter_mut().enumerate() {
+            (monitor.on, monitor.main) = (on[at], at == main);
+        }
+        Scene {
+            name: name.into(),
+            monitor: Some(layout[main].device.clone()),
+            layout,
+            sound: Some(sound.clone()),
+            hotkey: hotkey(key),
+            program: program.into(),
+            ..Default::default()
+        }
     };
+    let mut scenes = vec![
+        scene("Schreibtisch", [true, true, false], &speakers, 0x53, ""),
+        scene("Wohnzimmer", [false, false, true], &tv_sound, 0x57, scene::BIG_PICTURE[0].0),
+        scene("Filmabend", [true, false, true], &tv_sound, 0x46, r"C:\Program Files\VLC\VLC.exe"),
+    ];
+    scenes[1].controller = Some(controller::Wanted::Bluetooth);
+    let film = &mut scenes[2];
+    film.monitor = Some(monitors[2].device.clone());
+    arrange::agree(film);
+    let now =
+        Now { sound: Some(speakers.id.clone()), monitors, sounds: vec![speakers, tv_sound], ..Default::default() };
     (Conf { scenes, ..Default::default() }, now)
 }
 

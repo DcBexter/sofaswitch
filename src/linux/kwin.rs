@@ -1,6 +1,6 @@
-//! KDE Plasma: der Hauptmonitor über `kscreen-doctor`, die Fenster unter Wayland über ein Skript für KWin.
-use super::display::Monitor;
+//! KDE Plasma: die Monitore über `kscreen-doctor`, die Fenster unter Wayland über ein Skript für KWin.
 use super::{bus, edid, output_of};
+use crate::layout::Monitor;
 use crate::scene::{Area, Device};
 use serde_json::Value;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -15,31 +15,49 @@ fn whole(value: &Value) -> i32 {
     value.as_f64().unwrap_or_default().round() as i32
 }
 
+/// Drehungen, wie `kscreen-doctor` sie nennt: die Zahl in seiner Antwort und das Wort in seinen Befehlen. Der Platz in
+/// der Liste zählt Vierteldrehungen.
+const TURNS: [(u64, &str); 4] = [(1, "none"), (2, "left"), (4, "inverted"), (8, "right")];
+
 /// Der mit der kleinsten Rangfolge ist der Hauptmonitor, 0 heißt aus.
 fn list(text: &str, edid_of: impl Fn(&str) -> Option<Vec<u8>>) -> Option<Vec<Monitor>> {
     let all: Value = serde_json::from_str(text).ok()?;
-    let outputs: Vec<&Value> = all["outputs"]
-        .as_array()?
-        .iter()
-        .filter(|output| output["enabled"] == true && output["connected"] == true)
-        .collect();
+    let outputs: Vec<&Value> = all["outputs"].as_array()?.iter().filter(|output| output["connected"] == true).collect();
+    let is_on = |output: &Value| output["enabled"] == true;
     let rank = |output: &Value| output["priority"].as_u64().filter(|rank| *rank > 0).unwrap_or(u64::MAX);
-    let first = outputs.iter().map(|output| rank(output)).min()?;
+    let first = outputs.iter().filter(|output| is_on(output)).map(|output| rank(output)).min()?;
     let monitor = |output: &&Value| -> Option<Monitor> {
         let connector = output["name"].as_str()?;
         let edid = edid_of(connector);
         let id = edid.as_deref().and_then(edid::id).unwrap_or_default();
         let (left, top) = (whole(&output["pos"]["x"]), whole(&output["pos"]["y"]));
         let scale = output["scale"].as_f64().filter(|scale| *scale > 0.0).unwrap_or(1.0);
-        let side = |name: &str| (output["size"][name].as_f64().unwrap_or_default() / scale).round() as i32;
+        let turned = TURNS.iter().position(|turn| Some(turn.0) == output["rotation"].as_u64()).unwrap_or(0);
+        let modes = output["modes"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let mode = |id: &Value| modes.iter().find(|mode| mode["id"] == *id && !id.is_null());
+        let mode = mode(&output["currentModeId"]).or_else(|| mode(&output["preferredModes"][0])).or(modes.first());
+        let size = mode.map_or(&output["size"], |mode| &mode["size"]);
+        let [width, height] = ["width", "height"].map(|side| whole(&size[side]));
+        let shown = [width, height].map(|side| (f64::from(side) / scale).round() as i32);
+        let [across, down] = if turned % 2 == 1 { [shown[1], shown[0]] } else { shown };
         Some(Monitor {
             device: Device { id: format!("{connector}:{id}"), name: edid::name_or(edid.as_deref(), connector) },
-            connector: connector.into(),
-            area: Area { left, top, right: left + side("width"), bottom: top + side("height") },
-            main: rank(output) == first,
+            port: connector.into(),
+            on: is_on(output),
+            main: is_on(output) && rank(output) == first,
+            area: Area { left, top, right: left + across, bottom: top + down },
+            width: width as u32,
+            height: height as u32,
+            rate: mode.map_or(60_000, |mode| whole_rate(&mode["refreshRate"])),
+            turned: turned as u32,
+            scale,
         })
     };
     Some(outputs.iter().filter_map(monitor).collect())
+}
+
+fn whole_rate(value: &Value) -> u32 {
+    (value.as_f64().unwrap_or_default() * 1000.0).round() as u32
 }
 
 pub fn monitors() -> Result<Vec<Monitor>, String> {
@@ -49,8 +67,39 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
     list(json, edid::read).ok_or_else(|| "Die Monitore ließen sich nicht abfragen.".into())
 }
 
-pub fn make_main(connector: &str) -> Result<(), String> {
-    output_of(DOCTOR, &[&format!("output.{connector}.priority.1")]).map(|_| ())
+/// Die Befehle für `kscreen-doctor`. Wer schon richtig läuft, bekommt nur seinen Platz genannt.
+fn orders(now: &[Monitor], wanted: &[Monitor]) -> Vec<String> {
+    let mut all = Vec::new();
+    // Rang 1 ist der Hauptmonitor
+    let mut next = 2;
+    for (now, wanted) in now.iter().zip(wanted) {
+        let mut add = |what: String| all.push(format!("output.{}.{what}", wanted.port));
+        if !wanted.on {
+            if now.on {
+                add("disable".into());
+            }
+            continue;
+        }
+        if !now.on {
+            add("enable".into());
+        }
+        if !now.on || !now.shows_like(wanted) {
+            add(format!("mode.{}x{}@{:.0}", wanted.width, wanted.height, f64::from(wanted.rate) / 1000.0));
+            add(format!("scale.{}", wanted.scale));
+            add(format!("rotation.{}", TURNS[wanted.turned as usize % TURNS.len()].1));
+        }
+        if !now.on || now.area != wanted.area {
+            add(format!("position.{},{}", wanted.area.left, wanted.area.top));
+        }
+        add(format!("priority.{}", if wanted.main { 1 } else { next }));
+        next += u32::from(!wanted.main);
+    }
+    all
+}
+
+pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
+    let orders = orders(now, wanted);
+    output_of(DOCTOR, &orders.iter().map(String::as_str).collect::<Vec<_>>()).map(|_| ())
 }
 
 /// Läuft in KWin. Plasma 5 nennt manches anders und zählt Monitore nur, deshalb zählt ihre Fläche.
@@ -157,11 +206,24 @@ mod tests {
              "pos": {"x": 0, "y": 0}, "size": {"width": 2560, "height": 1440}},
             {"name": "HDMI-A-1", "enabled": true, "connected": true, "priority": 1, "scale": 2,
              "pos": {"x": 2560, "y": 0}, "size": {"width": 3840, "height": 2160}},
-            {"name": "DP-2", "enabled": false, "connected": true, "priority": 0}]}"#;
+            {"name": "DP-2", "enabled": false, "connected": true, "priority": 0, "scale": 1, "preferredModes": ["7"],
+             "modes": [{"id": "3", "size": {"width": 640, "height": 480}, "refreshRate": 60},
+                       {"id": "7", "size": {"width": 1920, "height": 1080}, "refreshRate": 59.94}]}]}"#;
         let all = list(text, |_| None).unwrap();
-        assert_eq!(all.iter().map(|monitor| monitor.main).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(all.iter().map(|monitor| monitor.main).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!((all[2].on, all[2].width, all[2].rate), (false, 1920, 59_940));
         assert_eq!(all[1].area, Area { left: 2560, top: 0, right: 4480, bottom: 1080 });
         assert_eq!(all[1].device, Device { id: "HDMI-A-1:".into(), name: "HDMI-A-1".into() });
         assert!(list("nichts", |_| None).is_none());
+
+        // nur noch der zweite, dann alle
+        let mut wanted = all.clone();
+        (wanted[0].on, wanted[1].area) = (false, all[1].area.shifted(-2560, 0));
+        let only = ["output.DP-1.disable", "output.HDMI-A-1.position.0,0", "output.HDMI-A-1.priority.1"];
+        assert_eq!(orders(&all, &wanted), only);
+        wanted = all.clone();
+        (wanted[2].on, wanted[2].area) = (true, wanted[2].area.shifted(4480, 0));
+        let more = ["enable", "mode.1920x1080@60", "scale.1", "rotation.none", "position.4480,0", "priority.3"];
+        assert_eq!(orders(&all, &wanted)[2..], more.map(|what| format!("output.DP-2.{what}")));
     }
 }

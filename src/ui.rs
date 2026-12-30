@@ -1,8 +1,9 @@
 //! Das Fenster: die Liste der Szenen und der Dialog, in dem eine entsteht.
-use crate::scene::{Device, Limits, Now, Scene};
+use crate::controller::{self, Wanted, button};
+use crate::scene::{BIG_PICTURE, Device, Limits, Now, Scene};
 use crate::shared::{Report, Shared};
 use crate::system::{self, autostart, keys};
-use crate::{NAME, PROGRAM, messages, switch};
+use crate::{NAME, PROGRAM, arrange, layout, messages, switch};
 use eframe::egui;
 use rust_bausteine::look::{self, icon, step};
 use rust_bausteine::update::{Event, Updater};
@@ -31,8 +32,14 @@ pub struct App {
     draft: Option<Draft>,
     /// Gerade wird ein Tastenkürzel eingegeben, dies ist bisher gedrückt.
     keys: Option<crate::scene::Hotkey>,
+    /// Gerade werden Tasten auf dem Controller festgelegt, dies war bisher zusammen gedrückt.
+    buttons: Option<u16>,
+    /// die Szene, auf der die Auswahl gerade steht
+    chosen: usize,
     delete: Option<usize>,
     report: Option<Report>,
+    /// Das Fenster ging nur für die Frage auf, ob ein Bild da ist, und schließt sich danach wieder.
+    only_to_ask: bool,
     /// eine Meldung, bis sie jemand schließt
     note: Option<String>,
     shot: Option<Shot>,
@@ -63,6 +70,9 @@ impl App {
         // was vor dem Öffnen war, stand schon im Infobereich
         shared.take_report();
         shared.window_is(ctx);
+        // für das zweite Bild der README
+        let is_dialog = shot.is_some() && std::env::args().any(|arg| arg == "--dialog");
+        let scene = shared.conf().scenes.last().filter(|_| is_dialog).cloned();
         let (shot, now) = match shot {
             Some((path, now)) => (Some(Shot { path, frames: 0, started: Instant::now() }), now),
             None => (None, switch::now()),
@@ -75,10 +85,13 @@ impl App {
             looked: Instant::now(),
             limits: if shot.is_none() { system::limits() } else { Limits::default() },
             autostart: shot.is_none() && autostart::is_on(),
-            draft: None,
+            draft: scene.map(|scene| Draft { index: Some(0), scene }),
             keys: None,
+            buttons: None,
+            chosen: 0,
             delete: None,
             report: None,
+            only_to_ask: shared.is_asking(),
             note,
             shot,
         }
@@ -119,11 +132,10 @@ impl App {
 
     /// Eine neue beginnt mit dem, was gerade eingestellt ist.
     fn new_draft(&self) -> Draft {
-        let current =
-            |all: &[Device], id: &Option<String>| all.iter().find(|device| Some(&device.id) == id.as_ref()).cloned();
+        let sound = self.now.sounds.iter().find(|device| Some(&device.id) == self.now.sound.as_ref());
         let scene = Scene {
-            monitor: current(&self.now.monitors, &self.now.monitor),
-            sound: current(&self.now.sounds, &self.now.sound),
+            monitor: self.now.main().map(|monitor| monitor.device.clone()),
+            sound: sound.cloned(),
             ..Default::default()
         };
         Draft { index: None, scene }
@@ -190,9 +202,15 @@ impl App {
             self.scene(ui, index, scene);
             ui.add_space(step::XS);
         }
-        if look::main_button(ui, "Neue Szene").clicked() {
-            self.draft = Some(self.new_draft());
-        }
+        ui.horizontal(|ui| {
+            if look::main_button(ui, "Neue Szene").clicked() {
+                self.draft = Some(self.new_draft());
+            }
+            if self.shared.can_undo() && look::button(ui, "Letzten Wechsel rückgängig machen").clicked() {
+                self.report = None;
+                self.shared.undo();
+            }
+        });
     }
 
     fn scene(&mut self, ui: &mut egui::Ui, index: usize, scene: &Scene) {
@@ -212,7 +230,14 @@ impl App {
                         }
                         if look::icon_button(ui, icon::PENCIL_SIMPLE, &format!("„{}“ bearbeiten", scene.name)).clicked()
                         {
-                            self.draft = Some(Draft { index: Some(index), scene: scene.clone() });
+                            let mut scene = scene.clone();
+                            arrange::add_new(&mut scene.layout, &self.now.monitors);
+                            self.draft = Some(Draft { index: Some(index), scene });
+                        }
+                        let up = format!("„{}“ nach oben", scene.name);
+                        if index > 0 && look::icon_button(ui, icon::ARROW_UP, &up).clicked() {
+                            self.shared.conf().scenes.swap(index - 1, index);
+                            self.save_scenes();
                         }
                         if look::button(ui, "Wechseln").clicked() {
                             self.report = None;
@@ -227,11 +252,21 @@ impl App {
                     if let Some(sound) = &scene.sound {
                         ui.label(format!("{} {}", icon::SPEAKER_HIGH, sound.name));
                     }
+                    if let Some(wanted) = &scene.controller {
+                        ui.label(format!("{} {}", icon::GAME_CONTROLLER, wanted.text()));
+                    }
+                    if scene.buttons != 0 {
+                        ui.label(format!("{} {} halten", icon::GAME_CONTROLLER, button::text(scene.buttons)));
+                    }
                     if !scene.program.is_empty() {
                         ui.label(format!("{} {}", icon::ROCKET_LAUNCH, scene.program_name()));
                     }
                 });
-                for (device, all) in [(&scene.monitor, &self.now.monitors), (&scene.sound, &self.now.sounds)] {
+                if !scene.layout.is_empty() {
+                    ui.weak(on_and_off(scene));
+                }
+                let monitors = layout::devices(&self.now.monitors);
+                for (device, all) in [(&scene.monitor, &monitors), (&scene.sound, &self.now.sounds)] {
                     if let Some(device) = device.as_ref().filter(|device| device.find(all).is_none()) {
                         warning(ui, &format!("„{}“ ist gerade nicht da.", device.name));
                     }
@@ -247,49 +282,69 @@ impl App {
         let Some(mut draft) = self.draft.take() else { return };
         let title = if draft.index.is_some() { "Szene bearbeiten" } else { "Neue Szene" };
         let mut enter_keys = false;
+        let mut enter_buttons = false;
+        // Esc schließt dann nur die Liste
+        let has_list = egui::Popup::is_any_open(ctx);
         let answer = look::dialog(ctx, title, 560.0, |ui| {
-            let scene = &mut draft.scene;
-            look::field(ui, "Name", &mut scene.name);
-            choice(ui, "Hauptmonitor", &mut scene.monitor, &self.now.monitors);
-            choice(ui, "Ton", &mut scene.sound, &self.now.sounds);
-            look::row(ui, "Tastenkürzel", |ui| {
-                let text = scene.hotkey.map_or("Festlegen …".into(), |hotkey| hotkey.text(keys::name));
-                let button = look::button(ui, &text);
-                enter_keys = button.clicked();
-                if scene.hotkey.is_some() && look::icon_button(ui, icon::X, "Tastenkürzel entfernen").clicked() {
-                    scene.hotkey = None;
-                }
-                button
-            });
-            let has_monitor = scene.monitor.is_some();
-            let mut along = |limit: Option<&str>, chosen: &mut bool, text: &str| {
-                ui.add_enabled_ui(has_monitor && limit.is_none(), |ui| {
-                    look::row(ui, "", |ui| ui.checkbox(chosen, text).on_disabled_hover_text(limit.unwrap_or_default()))
+            // Mit vielen Monitoren wird er höher als das Fenster. Titel und Knöpfe bleiben dabei stehen.
+            let room = ui.ctx().content_rect().height() - 4.0 * step::XL - 2.0 * look::sizes(ui.ctx()).height;
+            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(room).show(ui, |ui| {
+                let scene = &mut draft.scene;
+                look::field(ui, "Name", &mut scene.name);
+                choice(ui, "Hauptmonitor", &mut scene.monitor, &layout::devices(&self.now.monitors));
+                arrange::show(ui, scene, &self.now.monitors);
+                choice(ui, "Ton", &mut scene.sound, &self.now.sounds);
+                look::row(ui, "Tastenkürzel", |ui| {
+                    let text = scene.hotkey.map_or("Festlegen …".into(), |hotkey| hotkey.text(keys::name));
+                    let button = look::button(ui, &text);
+                    enter_keys = button.clicked();
+                    if scene.hotkey.is_some() && look::icon_button(ui, icon::X, "Tastenkürzel entfernen").clicked() {
+                        scene.hotkey = None;
+                    }
+                    button
                 });
-            };
-            let windows = "Offene Fenster auf den neuen Hauptmonitor mitnehmen";
-            along(self.limits.windows, &mut scene.move_windows, windows);
-            along(self.limits.pointer, &mut scene.move_pointer, "Mauszeiger mitnehmen");
-            look::field(ui, "Programm starten", &mut scene.program).on_hover_text(
-                "Programm, Verknüpfung oder Adresse wie steam://…\nLäuft es schon, startet es nicht noch einmal.",
-            );
-            look::row(ui, "", |ui| {
-                let choose = look::button(ui, "Datei auswählen …");
-                if choose.clicked()
-                    && let Some(file) = rfd::FileDialog::new()
-                        .set_title("Programm auswählen")
-                        .add_filter("Programme", system::PROGRAMS)
-                        .add_filter("Alle Dateien", &["*"])
-                        .pick_file()
-                {
-                    scene.program = file.display().to_string();
+                let has_monitor = scene.has_monitors();
+                let mut along = |limit: Option<&str>, chosen: &mut bool, text: &str| {
+                    ui.add_enabled_ui(has_monitor && limit.is_none(), |ui| {
+                        look::row(ui, "", |ui| {
+                            ui.checkbox(chosen, text).on_disabled_hover_text(limit.unwrap_or_default())
+                        })
+                    });
+                };
+                let windows = "Offene Fenster auf den neuen Hauptmonitor mitnehmen";
+                along(self.limits.windows, &mut scene.move_windows, windows);
+                along(self.limits.pointer, &mut scene.move_pointer, "Mauszeiger mitnehmen");
+                let others = self.shared.conf().scenes.clone();
+                let others = others.iter().enumerate().filter(|(other, _)| Some(*other) != draft.index);
+                let others: Vec<&Scene> = others.map(|(_, scene)| scene).collect();
+                enter_buttons = controller_rows(ui, scene, &others, &self.now.controllers);
+                look::field(ui, "Programm starten", &mut scene.program).on_hover_text(
+                    "Programm, Verknüpfung oder Adresse wie steam://…\nLäuft es schon, startet es nicht noch einmal.",
+                );
+                look::row(ui, "", |ui| {
+                    let choose = look::button(ui, "Datei auswählen …");
+                    for (address, name) in BIG_PICTURE {
+                        if look::button(ui, name.trim_start_matches("Steam ")).clicked() {
+                            scene.program = address.into();
+                            scene.arguments.clear();
+                        }
+                    }
+                    if choose.clicked()
+                        && let Some(file) = rfd::FileDialog::new()
+                            .set_title("Programm auswählen")
+                            .add_filter("Programme", system::PROGRAMS)
+                            .add_filter("Alle Dateien", &["*"])
+                            .pick_file()
+                    {
+                        scene.program = file.display().to_string();
+                    }
+                    choose
+                });
+                if !scene.program.trim().is_empty() {
+                    look::field(ui, "Startargumente", &mut scene.arguments);
                 }
-                choose
             });
-            if !scene.program.trim().is_empty() {
-                look::field(ui, "Startargumente", &mut scene.arguments);
-            }
-            let is_ready = !scene.name.trim().is_empty();
+            let is_ready = !draft.scene.name.trim().is_empty();
             look::buttons(ui, |ui| {
                 let save = ui.add_enabled_ui(is_ready, |ui| look::main_button(ui, "Speichern").clicked()).inner;
                 let cancel = look::button(ui, "Abbrechen").clicked();
@@ -303,6 +358,11 @@ impl App {
             draft.scene.program = draft.scene.program.trim().trim_matches('"').to_owned();
             {
                 let scenes = &mut self.shared.conf().scenes;
+                // eine andere Anordnung muss sich erst wieder bewähren
+                draft.scene.kept &= draft
+                    .index
+                    .and_then(|index| scenes.get(index))
+                    .is_some_and(|old| (&old.layout, &old.monitor) == (&draft.scene.layout, &draft.scene.monitor));
                 match draft.index.and_then(|index| scenes.get_mut(index)) {
                     Some(place) => *place = draft.scene,
                     None => scenes.push(draft.scene),
@@ -312,13 +372,21 @@ impl App {
             return;
         }
         // ein Klick daneben schließt nicht, sonst wäre alles Eingegebene weg
-        let esc = answer.is_top_modal && self.keys.is_none() && ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        let esc = answer.is_top_modal
+            && !has_list
+            && self.keys.is_none()
+            && self.buttons.is_none()
+            && ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if cancel || esc {
             return;
         }
         if enter_keys {
             self.keys = Some(Default::default());
             self.shared.pause_hotkeys(true);
+        }
+        if enter_buttons {
+            self.buttons = Some(0);
+            self.shared.take_pressed();
         }
         self.draft = Some(draft);
     }
@@ -358,6 +426,104 @@ impl App {
         }
         self.keys = Some(if held.key == 0 { Default::default() } else { held });
         ctx.request_repaint_after(Duration::from_millis(15));
+    }
+
+    fn enter_buttons(&mut self, ctx: &egui::Context) {
+        let Some(before) = self.buttons else { return };
+        let held = self.shared.held();
+        // losgelassen wird nacheinander, es zählt, was zusammen gedrückt war
+        let all = if held == 0 { before } else { before | held };
+        let answer = look::dialog(ctx, "Tasten auf dem Controller", 420.0, |ui| {
+            ui.label("Jetzt zwei oder mehr Tasten zusammen drücken, zum Beispiel Ansicht + Menü.");
+            ui.heading(if all == 0 { "…".into() } else { button::text(all) });
+            if all != 0 && !button::is_usable(all) {
+                warning(ui, "Eine Taste allein genügt nicht, sie löst beim Spielen zu leicht aus.");
+            }
+            if self.now.controllers.is_empty() {
+                warning(ui, "Gerade ist kein Controller an.");
+            }
+            if let Some(note) = system::BUTTONS_NOTE {
+                ui.weak(note);
+            }
+            look::buttons(ui, |ui| look::button(ui, "Abbrechen").clicked())
+        });
+        let is_done = held == 0 && button::is_usable(before);
+        if is_done && let Some(draft) = &mut self.draft {
+            draft.scene.buttons = before;
+        }
+        // eine zu kurze Eingabe beginnt von vorn
+        self.buttons = Some(if held == 0 { 0 } else { all });
+        if is_done || answer.should_close() || answer.inner {
+            self.buttons = None;
+        }
+        ctx.request_repaint_after(Duration::from_millis(30));
+    }
+
+    /// Welche Szene soll es sein? Geht mit Maus, Tastatur und Controller.
+    fn ask_scene(&mut self, ctx: &egui::Context) {
+        let Some(choice) = self.shared.choice() else {
+            self.chosen = 0;
+            return;
+        };
+        let last = choice.scenes.len(); // dahinter „Nichts ändern“
+        let pressed = self.shared.take_pressed();
+        let keys = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+        let up = keys(egui::Key::ArrowUp) || pressed & (button::UP | button::LEFT) != 0;
+        let down = keys(egui::Key::ArrowDown) || pressed & (button::DOWN | button::RIGHT) != 0;
+        let mut is_done = keys(egui::Key::Enter) || pressed & button::A != 0;
+        let is_no = keys(egui::Key::Escape) || pressed & button::B != 0;
+        self.chosen = (self.chosen + usize::from(down)).saturating_sub(usize::from(up)).min(last);
+        look::dialog(ctx, "Welche Szene?", 480.0, |ui| {
+            if let Some(controller) = &choice.controller {
+                ui.label(format!("„{}“ ist an.", controller.name));
+            }
+            let names = choice.scenes.iter().map(|scene| scene.name.as_str()).chain(["Nichts ändern"]);
+            for (index, name) in names.enumerate() {
+                let text = egui::RichText::new(name).size(look::sizes(ui.ctx()).title);
+                let size = egui::vec2(ui.available_width(), 2.0 * look::sizes(ui.ctx()).height);
+                let button = egui::Button::new(text).selected(index == self.chosen).min_size(size);
+                if ui.add(button).clicked() {
+                    self.chosen = index;
+                    is_done = true;
+                }
+            }
+            // immer gleich viele Zeilen, sonst springt der Dialog beim Auswählen
+            ui.weak(choice.scenes.get(self.chosen).map_or(String::new(), changes));
+            if !self.now.controllers.is_empty() {
+                ui.weak("Auf dem Controller: Steuerkreuz und A, B ändert nichts.");
+            }
+        });
+        if is_done || is_no {
+            self.shared.choose(choice.scenes.get(self.chosen).filter(|_| !is_no).cloned());
+        }
+        ctx.request_repaint_after(Duration::from_millis(30));
+    }
+
+    /// Nach dem Umschalten: Ist ein Bild da? Ohne Antwort geht alles zurück.
+    fn ask_picture(&mut self, ctx: &egui::Context) {
+        let Some(question) = self.shared.question() else {
+            // Danach kann noch ein Wechsel laufen, der wieder etwas fragt.
+            if self.only_to_ask && !self.shared.is_asking() {
+                self.only_to_ask = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        };
+        let pressed = self.shared.take_pressed();
+        let left = question.until.saturating_duration_since(Instant::now()).as_secs() + 1;
+        let answer = look::dialog(ctx, "Ist alles gut zu sehen?", 420.0, |ui| {
+            ui.label("Die Monitore sind umgeschaltet. Diese Frage kommt für jede Szene nur einmal.");
+            ui.weak(format!("Ohne Antwort ist in {left} Sekunden alles wieder wie vorher."));
+            if !self.now.controllers.is_empty() {
+                ui.weak("Auf dem Controller: A lässt es so, B geht zurück.");
+            }
+            look::buttons(ui, |ui| (look::main_button(ui, "So lassen").clicked(), look::button(ui, "Zurück").clicked()))
+        });
+        let (keep, back) = (answer.inner.0 || pressed & button::A != 0, answer.inner.1 || pressed & button::B != 0);
+        if keep || back {
+            let _ = question.answer.send(keep);
+        }
+        ctx.request_repaint_after(Duration::from_millis(30));
     }
 
     fn ask_delete(&mut self, ctx: &egui::Context) {
@@ -438,16 +604,118 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.scenes(ui));
         });
         self.edit(&ctx);
+        let is_asking = self.shared.question().is_some() || self.shared.choice().is_some();
+        self.shared.listen(is_asking || self.buttons.is_some(), self.draft.is_some());
         self.enter_keys(&ctx);
+        self.enter_buttons(&ctx);
         self.ask_delete(&ctx);
         self.show_note(&ctx);
         self.show_updater(&ctx);
+        self.ask_scene(&ctx);
+        self.ask_picture(&ctx);
         crate::REPLACED.store(self.is_replaced(), Relaxed);
     }
 }
 
 fn warning(ui: &mut egui::Ui, text: &str) {
     ui.colored_label(look::pal(ui).warn, format!("{} {text}", icon::WARNING));
+}
+
+/// „An: Fernseher. Aus: Monitor, Zweiter Monitor.“
+fn on_and_off(scene: &Scene) -> String {
+    let names = |on: bool| {
+        let names = scene.layout.iter().filter(|monitor| monitor.on == on).map(|monitor| monitor.device.name.as_str());
+        names.collect::<Vec<_>>().join(", ")
+    };
+    match names(false) {
+        off if off.is_empty() => format!("An: {}", names(true)),
+        off => format!("An: {} · Aus: {off}", names(true)),
+    }
+}
+
+/// Was eine Szene ändert, für die Auswahl.
+fn changes(scene: &Scene) -> String {
+    let monitors = match &scene.monitor {
+        _ if !scene.layout.is_empty() => Some(on_and_off(scene)),
+        monitor => monitor.as_ref().map(|monitor| format!("Hauptmonitor: {}", monitor.name)),
+    };
+    let sound = scene.sound.as_ref().map(|sound| format!("Ton: {}", sound.name));
+    let program = Some(scene.program_name()).filter(|name| !name.is_empty()).map(str::to_owned);
+    [monitors, sound, program].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
+/// Womit ein Controller die Szene startet und beendet. Sagt, ob jemand Tasten festlegen will.
+fn controller_rows(ui: &mut egui::Ui, scene: &mut Scene, others: &[&Scene], present: &[Device]) -> bool {
+    const WAITS: [(Option<u32>, &str); 5] = [
+        (Some(10), "Nach 10 Sekunden zurück"),
+        (Some(30), "Nach 30 Sekunden zurück"),
+        (Some(60), "Nach einer Minute zurück"),
+        (Some(300), "Nach 5 Minuten zurück"),
+        (None, "Nichts ändern"),
+    ];
+    look::row(ui, "Startet mit", |ui| {
+        let text = scene.controller.as_ref().map_or("Keinem Controller".into(), Wanted::text);
+        egui::ComboBox::from_id_salt("controller")
+            .selected_text(text)
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut scene.controller, None, "Keinem Controller");
+                for wanted in [Wanted::Any, Wanted::Bluetooth, Wanted::Usb] {
+                    let text = wanted.text();
+                    ui.selectable_value(&mut scene.controller, Some(wanted), text);
+                }
+                // auch die, die gerade aus sind, aber schon in einer Szene stehen
+                let mut known: Vec<(&Device, bool)> = present.iter().map(|device| (device, true)).collect();
+                let used = others.iter().copied().filter_map(|scene| scene.controller.as_ref());
+                let own = scene.controller.clone();
+                for wanted in used.chain(&own) {
+                    if let Wanted::One(device) = wanted
+                        && !known.iter().any(|(other, _)| other.id == device.id)
+                    {
+                        known.push((device, false));
+                    }
+                }
+                for (device, is_on) in known {
+                    let is_chosen = matches!(&scene.controller, Some(Wanted::One(own)) if own.id == device.id);
+                    let name = controller::name(device);
+                    let name = if is_on { name } else { format!("{name}, gerade aus") };
+                    if ui.selectable_label(is_chosen, name).clicked() {
+                        scene.controller = Some(Wanted::One(device.clone()));
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Um einen bestimmten zu wählen, muss er gerade an sein.")
+    });
+    if scene.controller.is_some() {
+        look::row(ui, "Geht er aus", |ui| {
+            let of = |after: Option<u32>| WAITS.iter().find(|wait| wait.0 == after).map_or("Zurück", |wait| wait.1);
+            egui::ComboBox::from_id_salt("back")
+                .selected_text(of(scene.back_after))
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    for (after, text) in WAITS {
+                        ui.selectable_value(&mut scene.back_after, after, text);
+                    }
+                })
+                .response
+        });
+        if let Some(other) = others.iter().find(|other| other.controller == scene.controller) {
+            let text = format!("„{}“ startet auch damit, dann fragt das Programm nach.", other.name);
+            look::row(ui, "", |ui| ui.weak(text));
+        }
+    }
+    let mut enter = false;
+    look::row(ui, "Controller-Tasten", |ui| {
+        let text = if scene.buttons == 0 { "Festlegen …".into() } else { button::text(scene.buttons) };
+        let choose = look::button(ui, &text).on_hover_text("Wechselt, wenn man sie eine Sekunde lang hält.");
+        enter = choose.clicked();
+        if scene.buttons != 0 && look::icon_button(ui, icon::X, "Controller-Tasten entfernen").clicked() {
+            scene.buttons = 0;
+        }
+        choose
+    });
+    enter
 }
 
 /// Auswahl eines Geräts. Eines, das gerade fehlt, bleibt gewählt.

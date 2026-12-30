@@ -1,26 +1,10 @@
-//! Welche Monitore es gibt und welcher davon der Hauptmonitor ist.
+//! Welche Monitore es gibt, welche davon an sind und wie sie liegen.
 //!
-//! Anders als unter Windows ist der Hauptmonitor hier nur eine Eigenschaft, die Monitore bleiben an ihrem Platz. Wer sie
-//! ändern kann, hängt vom Desktop ab.
+//! Anders als unter Windows ist der Hauptmonitor hier nur eine Eigenschaft. Wechselt nur er, bleiben alle Monitore an
+//! ihrem Platz. Wer sie umschalten kann, hängt vom Desktop ab.
 use super::{Desktop, desktop, has_owner, is_wayland, kwin, mutter, x11};
-use crate::scene::{Area, Device};
+use crate::layout::{Monitor, is_same, park, shift};
 use std::time::{Duration, Instant};
-
-/// Ein Monitor, der an ist.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Monitor {
-    pub device: Device,
-    /// der Anschluss, etwa `HDMI-1`
-    pub connector: String,
-    pub area: Area,
-    pub main: bool,
-}
-
-impl Monitor {
-    pub fn is_main(&self) -> bool {
-        self.main
-    }
-}
 
 enum Way {
     /// GNOME und Cinnamon haben dieselbe Schnittstelle unter eigenem Namen
@@ -43,34 +27,47 @@ fn way() -> Way {
 const NONE: &str = "Dieser Desktop kennt keinen Hauptmonitor.";
 
 pub fn monitors() -> Result<Vec<Monitor>, String> {
-    match way() {
+    let mut all = match way() {
         Way::Mutter(service) => mutter::monitors(service),
         Way::Kwin => kwin::monitors(),
         Way::X11 => x11::monitors(),
         Way::None => Err(NONE.into()),
-    }
+    }?;
+    park(&mut all);
+    Ok(all)
 }
 
-/// Macht den Monitor zum Hauptmonitor und wartet, bis der Desktop damit fertig ist.
-pub fn make_main(monitor: &Monitor) -> Result<(), String> {
+/// Schaltet auf diese Anordnung um und wartet, bis der Desktop damit fertig ist. Beide Listen nennen dieselben Monitore
+/// in derselben Reihenfolge.
+pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
+    let mut wanted = wanted.to_vec();
+    let areas = || wanted.iter().filter(|monitor| monitor.on).map(|monitor| monitor.area);
+    let corner = (areas().map(|area| area.left).min(), areas().map(|area| area.top).min());
+    // alle erwarten die linke obere Ecke bei (0, 0)
+    shift(&mut wanted, (corner.0.unwrap_or_default(), corner.1.unwrap_or_default()));
     match way() {
-        Way::Mutter(service) => mutter::make_main(service, &monitor.connector)?,
-        Way::Kwin => kwin::make_main(&monitor.connector)?,
-        Way::X11 => x11::make_main(&monitor.connector)?,
+        Way::Mutter(service) => mutter::apply(service, &wanted)?,
+        Way::Kwin => kwin::apply(now, &wanted)?,
+        Way::X11 => x11::apply(now, &wanted)?,
         Way::None => return Err(NONE.into()),
     }
     let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(5) {
-        if main_monitor().is_some_and(|main| main.connector == monitor.connector) {
+    while started.elapsed() < Duration::from_secs(10) {
+        if monitors().is_ok_and(|now| is_same(&now, &wanted)) {
             // die Leisten ziehen erst danach um
-            std::thread::sleep(Duration::from_millis(300));
+            std::thread::sleep(Duration::from_millis(500));
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err("Der Desktop hat den Hauptmonitor nicht gewechselt.".into())
+    // Bildrate oder Skalierung darf der Desktop anpassen, solange die richtigen Monitore an sind
+    let is_on = |all: &[Monitor]| all.iter().map(|monitor| (monitor.on, monitor.main)).collect::<Vec<_>>();
+    if monitors().is_ok_and(|now| is_on(&now) == is_on(&wanted)) {
+        return Ok(());
+    }
+    Err("Der Desktop hat die Monitore nicht umgeschaltet.".into())
 }
 
 pub fn main_monitor() -> Option<Monitor> {
-    monitors().ok()?.into_iter().find(Monitor::is_main)
+    monitors().ok()?.into_iter().find(|monitor| monitor.main)
 }

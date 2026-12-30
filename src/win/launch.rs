@@ -1,4 +1,5 @@
 //! Startet das Programm einer Szene, wenn es nicht schon läuft.
+use crate::scene::BIG_PICTURE;
 use std::path::Path;
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -18,7 +19,9 @@ pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     if !is_address && !path.exists() {
         return Err(format!("„{program}“ gibt es nicht mehr."));
     }
-    if is_running(path) {
+    // um etwas zu schließen, soll Steam nicht erst starten
+    let nothing_to_close = program == BIG_PICTURE[1].0 && !is_named_running("steam.exe");
+    if is_running(path) || nothing_to_close {
         return Ok(());
     }
     // viele Programme suchen ihre Dateien im eigenen Ordner
@@ -49,6 +52,19 @@ fn is_running(program: &Path) -> bool {
     else {
         return false;
     };
+    // Name gleich, Ordner nicht zu lesen: eher dasselbe Programm als ein anderes
+    any_process(|running, id| {
+        name.eq_ignore_ascii_case(running)
+            && path_of(id).is_none_or(|path| path.eq_ignore_ascii_case(&program.to_string_lossy()))
+    })
+}
+
+fn is_named_running(name: &str) -> bool {
+    any_process(|running, _| running.eq_ignore_ascii_case(name))
+}
+
+/// Fragt für jeden Prozess mit Namen und Nummer, bis einer passt.
+fn any_process(is_it: impl Fn(&str, u32) -> bool) -> bool {
     // SAFETY: dwSize sagt, wie groß `entry` ist, und das Handle wird wieder geschlossen
     unsafe {
         let Ok(all) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
@@ -57,11 +73,7 @@ fn is_running(program: &Path) -> bool {
         let mut found = false;
         while next.is_ok() && !found {
             let length = entry.szExeFile.iter().position(|sign| *sign == 0).unwrap_or(entry.szExeFile.len());
-            let running = String::from_utf16_lossy(&entry.szExeFile[..length]);
-            // Name gleich, Ordner nicht zu lesen: eher dasselbe Programm als ein anderes
-            found = name.eq_ignore_ascii_case(&running)
-                && path_of(entry.th32ProcessID)
-                    .is_none_or(|path| path.eq_ignore_ascii_case(&program.to_string_lossy()));
+            found = is_it(&String::from_utf16_lossy(&entry.szExeFile[..length]), entry.th32ProcessID);
             next = Process32NextW(all, &mut entry);
         }
         let _ = CloseHandle(all);

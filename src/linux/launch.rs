@@ -1,4 +1,5 @@
 //! Startet das Programm einer Szene, wenn es nicht schon läuft.
+use crate::scene::BIG_PICTURE;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,10 @@ use std::process::{Command, Stdio};
 /// `program` ist eine Datei, ein Befehl, ein Starter (`.desktop`) oder eine Adresse wie `steam://…`.
 pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     let is_address = program.contains("://");
+    // um etwas zu schließen, soll Steam nicht erst starten
+    if program == BIG_PICTURE[1].0 && !is_named_running("steam") {
+        return Ok(());
+    }
     let Some(path) = (if is_address { Some(program.into()) } else { find(program) }) else {
         return Err(format!("„{program}“ gibt es nicht mehr."));
     };
@@ -78,6 +83,13 @@ fn is_running(program: &Path) -> bool {
     let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
     // Skripte laufen unter dem Namen ihres Interpreters und zählen deshalb nie als gestartet
     processes.into_iter().any(|process| std::fs::read_link(process.path().join("exe")).is_ok_and(|exe| exe == wanted))
+}
+
+fn is_named_running(name: &str) -> bool {
+    let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    processes
+        .into_iter()
+        .any(|process| std::fs::read_to_string(process.path().join("comm")).is_ok_and(|it| it.trim() == name))
 }
 
 #[cfg(test)]

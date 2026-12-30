@@ -40,6 +40,7 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 const OPEN: u32 = 1;
 const AUTOSTART: u32 = 2;
 const QUIT: u32 = 3;
+const UNDO: u32 = 4;
 const SCENES: u32 = 100;
 
 /// Was der Infobereich unter Windows braucht.
@@ -79,6 +80,11 @@ impl Shared {
 
     pub fn tell(&self) {
         self.post(TELL, 0);
+    }
+
+    /// Holt das Fenster nach vorn oder öffnet es, aus jedem Thread.
+    pub fn show(&self) {
+        self.post(SHOW, 0);
     }
 
     /// Hier findet Windows das Fenster selbst.
@@ -264,6 +270,9 @@ impl Shared {
                 let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, w!("Noch keine Szene"));
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            if self.can_undo() {
+                add(UNDO, "Letzten Wechsel rückgängig machen", false);
+            }
             add(OPEN, "Szenen bearbeiten …", false);
             add(AUTOSTART, START_WITH, autostart);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
@@ -279,6 +288,7 @@ impl Shared {
         };
         match chosen {
             OPEN => self.show_window(),
+            UNDO => self.undo(),
             AUTOSTART => {
                 if let Err(problem) = autostart::set(!autostart) {
                     self.say(NAME, &problem, true);

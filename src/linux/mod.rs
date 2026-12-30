@@ -3,6 +3,7 @@
 //! Jeder Desktop kann etwas anderes. Unter X11 geht alles auf demselben Weg, unter Wayland nur das, wofür der Desktop
 //! selbst eine Schnittstelle hat. Was fehlt, sagt [`limits`].
 pub mod autostart;
+pub mod controllers;
 pub mod desktop;
 pub mod display;
 pub mod keys;
@@ -28,6 +29,8 @@ use zbus::blocking::{Connection, connection};
 pub const START_WITH: &str = "Beim Anmelden starten";
 pub const NO_HOTKEY: &str =
     "Dieses Tastenkürzel geht gerade nicht: Ein anderes Programm benutzt es, oder der Desktop hat es nicht erlaubt.";
+/// bei der Eingabe von Tasten auf dem Controller
+pub const BUTTONS_NOTE: Option<&str> = None;
 /// für die Auswahl eines Programms
 pub const PROGRAMS: &[&str] = &["desktop", "sh", "AppImage"];
 
