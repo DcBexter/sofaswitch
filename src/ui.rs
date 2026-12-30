@@ -173,6 +173,7 @@ impl App {
         }
         if !self.is_replaced() && self.draft.as_ref().is_some_and(Draft::is_changed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            come_back(ctx);
             self.stop_entering();
             self.leaving = Some(Leaving::Window);
             return;
@@ -257,6 +258,11 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Vor jedem Bild, und verkleinert als Einziges: Dann kommt `ui` nicht an die Reihe, schließen lässt sich das Fenster aber.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.hold_window(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.screenshot(&ctx);
@@ -264,7 +270,6 @@ impl eframe::App for App {
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         egui::Panel::bottom("footer").show(ui, |ui| self.footer(ui));
         egui::CentralPanel::default().show(ui, |ui| self.scenes(ui));
-        self.hold_window(&ctx);
         self.edit(&ctx);
         let is_asking = self.shared.question().is_some() || self.shared.choice().is_some();
         self.shared.listen(is_asking || self.buttons.is_some(), self.draft.is_some());
@@ -278,6 +283,18 @@ impl eframe::App for App {
         self.ask_scene(&ctx);
         self.ask_picture(&ctx);
         crate::REPLACED.store(self.is_replaced(), Relaxed);
+    }
+}
+
+/// Aus der Taskleiste lässt sich auch ein verkleinertes oder verdecktes Fenster schließen. Die Frage soll trotzdem zu sehen sein.
+fn come_back(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    // Unter Wayland darf sich kein Programm selbst nach vorn holen, nur um Aufmerksamkeit bitten.
+    #[cfg(not(windows))]
+    if crate::system::is_wayland() {
+        let attention = egui::UserAttentionType::Informational;
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(attention));
     }
 }
 

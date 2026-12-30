@@ -269,6 +269,53 @@ fn the_window_stays_until_the_question_is_answered() {
     assert!(window.state().draft.is_none() && close(&mut window));
 }
 
+/// Verkleinert ruft eframe nur `logic` auf und nie `ui`. Zurück kommt, was das Programm dabei vom Fenster will.
+fn close_hidden(window: &mut Window) -> Vec<egui::ViewportCommand> {
+    use eframe::App as _;
+    let info =
+        egui::ViewportInfo { minimized: Some(true), events: vec![egui::ViewportEvent::Close], ..Default::default() };
+    let input =
+        egui::RawInput { viewports: [(egui::ViewportId::ROOT, info)].into_iter().collect(), ..Default::default() };
+    let ctx = window.ctx.clone();
+    let done = ctx.run_logic(&input, |ctx| window.state_mut().logic(ctx, &mut eframe::Frame::_new_kittest()));
+    done.viewport_commands.into_values().flatten().collect()
+}
+
+/// Aus der Taskleiste lässt sich auch ein verkleinertes Fenster schließen.
+#[test]
+fn a_hidden_window_comes_back_to_ask() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    assert_eq!(close_hidden(&mut window), []);
+    click(&mut window, "Neue Szene");
+    assert_eq!(close_hidden(&mut window), [], "nichts eingegeben");
+    window.event(egui::Event::Text("Sofa".into()));
+    window.run_steps(5);
+    let wanted = close_hidden(&mut window);
+    for command in
+        [egui::ViewportCommand::CancelClose, egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus]
+    {
+        assert!(wanted.contains(&command), "{command:?} fehlt: {wanted:?}");
+    }
+    window.run_steps(5);
+    assert!(says(&window, "Änderungen verwerfen?") && draft(&window).name == "Sofa");
+    click(&mut window, "Verwerfen");
+    assert_eq!(close_hidden(&mut window), []);
+}
+
+/// Sonst liefe die Frage nach dem Bild weiter, bis ihre Zeit um ist, und die nach der Szene bliebe stehen.
+#[test]
+fn closing_a_hidden_window_answers_what_it_asks() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    let shared = window.state().shared;
+    let answered = shared.pose_question();
+    shared.pose_choice(many());
+    assert_eq!(close_hidden(&mut window), []);
+    assert_eq!((answered.try_recv(), shared.choice().is_none()), (Ok(false), true));
+    shared.end_question();
+}
+
 fn is_closing(window: &Window) -> bool {
     let mut sent = window.output().viewport_output.values().flat_map(|viewport| &viewport.commands);
     sent.any(|command| matches!(command, egui::ViewportCommand::Close))
