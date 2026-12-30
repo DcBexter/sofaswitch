@@ -3,6 +3,7 @@ mod ask;
 mod edit;
 mod enter;
 mod list;
+pub mod place;
 mod settings;
 mod shot;
 #[cfg(test)]

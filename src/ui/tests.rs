@@ -5,10 +5,11 @@ use crate::shared::Choice;
 use crate::{controller::button, example};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use place::{SMALLEST as SMALL, USUAL};
 use std::sync::{Mutex, MutexGuard, mpsc::channel};
 
-const SMALL: [f32; 2] = [560.0, 480.0];
-const USUAL: [f32; 2] = [760.0, 720.0];
+/// auf einem Bildschirm mit 1280 x 720 Punkten
+const HD: [f32; 2] = [760.0, 620.0];
 
 type Window = Harness<'static, App>;
 
@@ -117,6 +118,27 @@ fn every_dialog_fits_into_the_smallest_window() {
         }
         window.run_steps(6);
         assert_inside(&window, SMALL, what);
+    }
+}
+
+/// Was in einen Dialog nicht passt, lässt sich rollen, die Knöpfe darunter bleiben zu sehen.
+#[test]
+fn the_buttons_of_every_dialog_stay_in_sight() {
+    let _one = alone();
+    for size in [SMALL, HD, USUAL] {
+        for button in ["Speichern", "Schließen", "Löschen", "Verwerfen", "OK"] {
+            let mut window = window(size);
+            match button {
+                "Speichern" => edit(&mut window, 1),
+                "Schließen" => window.state_mut().is_setting = true,
+                "Löschen" => window.state_mut().delete = Some(1),
+                "Verwerfen" => window.state_mut().leaving = Some(Leaving::Dialog),
+                _ => window.state_mut().note = Some("Hinweis, etwas länger. ".repeat(20)),
+            }
+            window.run_steps(6);
+            let place = window.get_by_label(button).rect();
+            assert!(place.top() > 0.0 && place.bottom() < size[1], "{button} bei {size:?}: {place:?}");
+        }
     }
 }
 

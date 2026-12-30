@@ -308,8 +308,8 @@ fn stay(file: PathBuf, is_hidden: bool) {
 fn show(shared: &'static Shared, note: Option<String>, picture: Option<ui::Picture>) {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icon.png")).expect("icon.png");
     let viewport = egui::ViewportBuilder::default()
-        .with_inner_size([760.0, 720.0])
-        .with_min_inner_size([560.0, 480.0])
+        .with_inner_size(ui::place::USUAL)
+        .with_min_inner_size(ui::place::SMALLEST)
         .with_icon(icon.clone())
         // so findet Linux den Starter und damit Symbol und Namen
         .with_app_id("sofaswitch");
@@ -318,7 +318,10 @@ fn show(shared: &'static Shared, note: Option<String>, picture: Option<ui::Pictu
     let run = rust_bausteine::window::run(
         NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, shared, &icon, note, picture)))),
+        Box::new(move |cc| {
+            ui::place::fit(cc);
+            Ok(Box::new(ui::App::new(&cc.egui_ctx, shared, &icon, note, picture)))
+        }),
     );
     // eines, das sich nicht öffnen lässt, soll es nicht immer wieder versuchen
     if run.is_ok() {
