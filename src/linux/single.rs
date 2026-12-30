@@ -1,9 +1,10 @@
 //! Das Programm läuft nur einmal, ein zweiter Start gibt an das erste weiter. Beide finden sich über einen Namen im
 //! D-Bus der Sitzung.
 use super::{bus, complain, end, has_owner, is_wayland, tray::say};
-use crate::scene::Conf;
+use crate::layout;
+use crate::scene::{Conf, Scene};
 use crate::shared::{Shared, lock};
-use crate::switch::{self, Computer};
+use crate::switch::{self, Computer, Machine};
 use crate::text::tf;
 use rust_bausteine::settings;
 use std::collections::HashMap;
@@ -65,8 +66,11 @@ fn unknown(name: &str) -> Vec<String> {
 }
 
 /// Das laufende Programm wechselt. Gibt zurück, was nicht geklappt hat, sobald es fertig ist.
-fn switch_there(name: &str) -> zbus::Result<Vec<String>> {
+fn switch_there(name: &str, file: &Path) -> zbus::Result<Vec<String>> {
     let other = other()?;
+    if !tells_outcome(&other.introspect()?) {
+        return switch_older(&other, name, file);
+    }
     let number: u32 = other.call("Switch", &(name,))?;
     if number == 0 {
         return Ok(unknown(name));
@@ -84,15 +88,73 @@ fn switch_there(name: &str) -> zbus::Result<Vec<String>> {
     }
 }
 
+/// Bis v0.4.0 sagte das Programm nur, ob es die Szene gibt. Nach einem Update läuft es so lange weiter, bis es jemand neu
+/// startet.
+fn tells_outcome(interface: &str) -> bool {
+    interface.contains("\"Outcome\"")
+}
+
+fn switch_older(other: &Proxy, name: &str, file: &Path) -> zbus::Result<Vec<String>> {
+    let saved = || saved_scene(name, file);
+    let now = switch::now();
+    // Dann gilt die Szene erst, wenn jemand bestätigt hat, dass ein Bild zu sehen ist
+    let is_asking = saved().is_some_and(|scene| {
+        let plan = layout::plan(&now.monitors, &scene);
+        !scene.kept && plan.is_some_and(|plan| !layout::is_harmless(&now.monitors, &plan.monitors))
+    });
+    if !other.call::<_, _, bool>("Switch", &(name,))? {
+        return Ok(unknown(name));
+    }
+    Ok(if comes_true(&Computer, saved, is_asking) {
+        Vec::new()
+    } else {
+        vec![tf!(
+            "Der Wechsel zu „{name}“ hat nicht ganz geklappt. Warum, steht im Fenster von {}.",
+            "Switching to “{name}” did not fully work. The window of {} says why.",
+            crate::NAME
+        )]
+    })
+}
+
+/// Sieht an Monitoren und Ton selbst nach, ob die Szene am Ende gilt.
+fn comes_true(machine: &impl Machine, saved: impl Fn() -> Option<Scene>, is_asking: bool) -> bool {
+    // jeweils etwas länger, als v0.4.0 auf den Ton und auf die Antwort wartet
+    const SOUND: Duration = Duration::from_secs(20);
+    const ANSWER: Duration = Duration::from_secs(65);
+    let (mut was_active, mut since) = (false, machine.time());
+    while let Some(scene) = saved() {
+        if !scene.has_monitors() && scene.sound.is_none() {
+            return true;
+        }
+        let is_active = switch::look(machine, false, false).is_ok_and(|now| scene.is_active(&now));
+        if is_active != was_active {
+            (was_active, since) = (is_active, machine.time());
+        }
+        let lasted = machine.time() - since;
+        if is_active && (!is_asking || scene.kept || lasted >= ANSWER) {
+            return true;
+        }
+        if !is_active && lasted >= SOUND {
+            return false;
+        }
+        machine.wait(Duration::from_millis(250));
+    }
+    false
+}
+
+fn saved_scene(name: &str, file: &Path) -> Option<Scene> {
+    let conf: Conf = settings::load(file).ok().flatten().unwrap_or_default();
+    conf.scenes.into_iter().find(|scene| scene.name == name)
+}
+
 /// Dieser Aufruf wechselt selbst. Ohne Fenster kann niemand bestätigen, dass ein Bild zu sehen ist: Eine Szene, die noch
 /// nie jemand bestätigt hat, lehnt `switch::to` dann ab.
 fn switch_here(name: &str, file: &Path) -> Vec<String> {
     crate::former::copy_settings(file);
-    let conf: Conf = settings::load(file).ok().flatten().unwrap_or_default();
-    let Some(scene) = conf.scenes.iter().find(|scene| scene.name == name) else { return unknown(name) };
+    let Some(scene) = saved_scene(name, file) else { return unknown(name) };
     let problems = switch::look(&Computer, scene.has_monitors(), false).map_or_else(
         |problem| vec![problem],
-        |now| switch::to(&Computer, scene, &now, &switch::Haste::default(), None).problems,
+        |now| switch::to(&Computer, &scene, &now, &switch::Haste::default(), None).problems,
     );
     if !problems.is_empty() {
         // wer ein Tastenkürzel gedrückt hat, sieht keine Ausgabe
@@ -104,7 +166,7 @@ fn switch_here(name: &str, file: &Path) -> Vec<String> {
 /// `--scene`: Läuft das Programm, wechselt es selbst, sonst dieser Aufruf.
 pub fn switch_other(name: &str, file: &Path) -> Option<ExitCode> {
     let problems = if has_owner(NAME) {
-        switch_there(name).unwrap_or_else(|error| vec![error.to_string()])
+        switch_there(name, file).unwrap_or_else(|error| vec![error.to_string()])
     } else {
         switch_here(name, file)
     };
@@ -250,8 +312,10 @@ fn end_when_asked_again(mut woken: PipeReader) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::Scene;
+    use crate::layout::tests::only;
+    use crate::switch::fake::{self, Fake, device};
     use std::path::PathBuf;
+    use zbus::object_server::Interface;
 
     fn remote() -> Remote {
         let scene = Scene { name: "TV".into(), ..Default::default() };
@@ -269,6 +333,57 @@ mod tests {
         let mut left: Vec<u32> = lock(&remote.open).keys().copied().collect();
         left.sort_unstable();
         assert_eq!(left, [2, 3]);
+    }
+
+    #[test]
+    fn the_running_program_says_whether_it_tells_the_outcome() {
+        let mut interface = String::new();
+        remote().introspect_to_writer(&mut interface, 0);
+        assert!(tells_outcome(&interface), "{interface}");
+        // v0.4.0
+        assert!(!tells_outcome("<method name=\"Switch\"><arg type=\"b\" direction=\"out\"/></method>"));
+    }
+
+    type Change = fn(&mut fake::State);
+
+    /// Das laufende v0.4.0 tut nach so vielen Sekunden etwas. Zurück kommt, ob es geklappt hat und wie lange das dauerte.
+    fn older(scene: &Scene, is_asking: bool, does: &[(u64, Change)]) -> (bool, u64) {
+        let machine = Fake::new();
+        let done = std::cell::Cell::new(0);
+        let saved = || {
+            let now = machine.set(|state| state.clock.as_secs());
+            for (_, change) in does.iter().filter(|(at, _)| (done.get()..=now).contains(at)) {
+                machine.set(change);
+            }
+            done.set(now + 1);
+            // ein Ja, siehe `yes`
+            let kept = scene.kept || machine.set(|state| !state.started.is_empty());
+            Some(Scene { kept, ..scene.clone() })
+        };
+        let is_done = comes_true(&machine, saved, is_asking);
+        (is_done, machine.set(|state| state.clock.as_secs()))
+    }
+
+    #[test]
+    fn what_an_older_program_does_not_say_can_be_seen() {
+        let sound = Scene { sound: Some(device("TV sound")), ..Default::default() };
+        let tv = Scene { sound: sound.sound.clone(), ..only("TV") };
+        let to_sound = |state: &mut fake::State| state.now.sound = Some("TV sound".into());
+        let to_tv = |state: &mut fake::State| {
+            state.now.monitors.iter_mut().for_each(|monitor| {
+                (monitor.on, monitor.main) = (monitor.device.name == "TV", monitor.device.name == "TV");
+            });
+            state.now.sound = Some("TV sound".into());
+        };
+        let back = |state: &mut fake::State| state.now.sound = Some("Speakers".into());
+        assert_eq!(older(&sound, false, &[(14, to_sound)]), (true, 14));
+        assert_eq!(older(&sound, false, &[]), (false, 20));
+        assert_eq!(older(&tv, false, &[(3, to_tv)]), (true, 3));
+        assert_eq!(older(&tv, true, &[(3, to_tv), (63, back)]), (false, 83), "niemand hat geantwortet");
+        let yes = |state: &mut fake::State| state.started.push("ja".into());
+        assert_eq!(older(&tv, true, &[(3, to_tv), (30, yes)]), (true, 30));
+        // ein Programm allein lässt sich nicht nachsehen
+        assert!(older(&Scene { program: "game".into(), ..Default::default() }, false, &[]).0);
     }
 
     /// Der Thread, der wechselt, ist weg oder die Nummer gibt es nicht: Das ist kein Erfolg.
