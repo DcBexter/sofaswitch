@@ -1,6 +1,6 @@
 //! Die Monitore in GNOME und Cinnamon, über `DisplayConfig` ihrer Fensterverwaltung.
 use super::bus;
-use crate::layout::Monitor;
+use crate::layout::{Monitor, built_in};
 use crate::scene::{Area, Device};
 use crate::text::tf;
 use std::collections::HashMap;
@@ -72,7 +72,7 @@ fn id((connector, vendor, product, serial): &Spec) -> String {
 fn name((spec, _, props): &Physical) -> String {
     let (connector, _, product, _) = spec;
     if is_set(props, "is-builtin") {
-        return "Eingebauter Bildschirm".into();
+        return built_in();
     }
     // ohne Namen steht dort die Nummer des Modells oder „unknown“
     if !product.is_empty() && !product.starts_with("0x") && product != "unknown" {
