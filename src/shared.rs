@@ -409,11 +409,16 @@ impl Shared {
             self.offer(machine, scenes_for(&device, &scenes).into_iter().cloned().collect(), Some(device));
         }
         let running = lock(&self.running).clone();
-        if leave.is_over(running.as_ref(), &present, now) {
+        // Wann sie endet, steht in der Liste: Vielleicht hat sie inzwischen jemand bearbeitet.
+        let listed = |own: &Scene| scenes.iter().find(|scene| scene.hotkey_id == own.hotkey_id).cloned();
+        let rules = running.as_ref().map(|own| listed(own).unwrap_or_else(|| own.clone()));
+        if leave.is_over(running.as_ref().zip(rules.as_ref()), &present, now) {
             over.clone_from(&running);
         }
-        let is_back = |wanted: &Wanted| present.iter().any(|device| wanted.fits(device));
-        over.take_if(|scene| running.as_ref() != Some(scene) || scene.controller.as_ref().is_some_and(is_back));
+        let is_on = |wanted: &Wanted| present.iter().any(|device| wanted.fits(device));
+        let still_ends =
+            rules.is_some_and(|rules| rules.back_after.is_some() && !rules.controller.is_none_or(|it| is_on(&it)));
+        over.take_if(|scene| running.as_ref() != Some(scene) || !still_ends);
         let Some(scene) = over.as_ref().filter(|_| !self.paused.load(Relaxed)) else { return };
         // lässt es sich gerade nicht lesen, dann beim nächsten Blick
         let Ok(now) = switch::look(machine, scene.has_monitors(), scene.sound.is_some()) else { return };
@@ -957,6 +962,44 @@ mod tests {
         sofa.shared.listen(false, false);
         sofa.look(1);
         assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    /// Wer die laufende Szene bearbeitet, meint auch die, die gerade läuft.
+    #[test]
+    fn what_someone_edits_counts_for_the_running_scene_too() {
+        let after = |edit: fn(&mut Scene)| {
+            let mut sofa = Sofa::new();
+            sofa.sit_down();
+            sofa.controller(false);
+            sofa.look(3);
+            edit(&mut sofa.shared.conf().scenes[0]);
+            sofa.look(1);
+            let soon = sofa.machine.on();
+            sofa.look(20);
+            (soon.len(), sofa.machine.on().len())
+        };
+        assert_eq!(after(|_| {}), (1, 3), "unverändert nach 10 Sekunden");
+        assert_eq!(after(|scene| scene.back_after = Some(5)), (3, 3), "nach 5 Sekunden");
+        assert_eq!(after(|scene| scene.back_after = Some(300)), (1, 1), "nach 5 Minuten");
+        assert_eq!(after(|scene| scene.back_after = None), (1, 1), "gar nicht");
+        // einer, der noch gar nicht an war, kann auch nicht ausgehen
+        assert_eq!(after(|scene| scene.controller = Some(Wanted::Bluetooth)), (1, 1), "ein anderer Controller");
+        // wo Monitore stehen, gilt erst beim nächsten Wechsel, zurück geht es trotzdem
+        assert_eq!(after(|scene| scene.layout.clear()), (1, 3), "andere Monitore");
+    }
+
+    /// Die Frist ist schon um, es ging nur wegen des offenen Dialogs noch nicht zurück.
+    #[test]
+    fn an_edit_can_still_stop_the_way_back() {
+        let mut sofa = Sofa::new();
+        sofa.sit_down();
+        sofa.shared.listen(false, true);
+        sofa.controller(false);
+        sofa.look(9);
+        sofa.shared.conf().scenes[0].back_after = None;
+        sofa.shared.listen(false, false);
+        sofa.look(9);
+        assert_eq!(sofa.machine.on(), ["TV"]);
     }
 
     #[test]

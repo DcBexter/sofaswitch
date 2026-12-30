@@ -102,25 +102,28 @@ impl Watch {
 #[derive(Default)]
 pub struct Leave {
     scene: Option<Scene>,
+    wanted: Option<Wanted>,
     /// Er war an, solange die Szene läuft.
     was_on: bool,
     gone: Option<Instant>,
 }
 
 impl Leave {
-    pub fn is_over(&mut self, running: Option<&Scene>, present: &[Device], now: Instant) -> bool {
-        if self.scene.as_ref() != running {
-            *self = Leave { scene: running.cloned(), ..Default::default() };
+    /// `running` ist die laufende Szene, wie sie beim Wechsel war, und dieselbe, wie sie jetzt eingestellt ist.
+    pub fn is_over(&mut self, running: Option<(&Scene, &Scene)>, present: &[Device], now: Instant) -> bool {
+        let (scene, rules) = running.unzip();
+        let wanted = rules.and_then(|rules| rules.controller.as_ref());
+        if self.scene.as_ref() != scene || self.wanted.as_ref() != wanted {
+            *self = Leave { scene: scene.cloned(), wanted: wanted.cloned(), ..Default::default() };
         }
-        let Some((wanted, after)) = running.and_then(|scene| scene.controller.as_ref().zip(scene.back_after)) else {
-            return false;
-        };
+        let Some(wanted) = wanted else { return false };
         if present.iter().any(|device| wanted.fits(device)) {
             (self.was_on, self.gone) = (true, None);
             return false;
         }
         let gone = *self.gone.get_or_insert(now);
-        let is_over = self.was_on && now.duration_since(gone) >= Duration::from_secs(after.into());
+        let after = rules.and_then(|rules| rules.back_after).map(|after| Duration::from_secs(after.into()));
+        let is_over = self.was_on && after.is_some_and(|after| now.duration_since(gone) >= after);
         self.was_on &= !is_over;
         is_over
     }
@@ -229,18 +232,18 @@ mod tests {
         let (red, blue) = (pad("bt:1"), pad("bt:2"));
         let game = scene("Game", Some(Wanted::One(red.clone())));
         // ohne Controller begonnen: erst muss er einmal an gewesen sein
-        assert!(!leave.is_over(Some(&game), &[], at(0)));
-        assert!(!leave.is_over(Some(&game), &[], at(100)));
-        assert!(!leave.is_over(Some(&game), &[red.clone(), blue.clone()], at(102)));
-        assert!(!leave.is_over(Some(&game), std::slice::from_ref(&blue), at(104)));
-        assert!(!leave.is_over(Some(&game), std::slice::from_ref(&red), at(120)));
-        assert!(!leave.is_over(Some(&game), std::slice::from_ref(&blue), at(122)));
-        assert!(leave.is_over(Some(&game), std::slice::from_ref(&blue), at(152)));
-        assert!(!leave.is_over(Some(&game), std::slice::from_ref(&blue), at(154)));
+        assert!(!leave.is_over(Some((&game, &game)), &[], at(0)));
+        assert!(!leave.is_over(Some((&game, &game)), &[], at(100)));
+        assert!(!leave.is_over(Some((&game, &game)), &[red.clone(), blue.clone()], at(102)));
+        assert!(!leave.is_over(Some((&game, &game)), std::slice::from_ref(&blue), at(104)));
+        assert!(!leave.is_over(Some((&game, &game)), std::slice::from_ref(&red), at(120)));
+        assert!(!leave.is_over(Some((&game, &game)), std::slice::from_ref(&blue), at(122)));
+        assert!(leave.is_over(Some((&game, &game)), std::slice::from_ref(&blue), at(152)));
+        assert!(!leave.is_over(Some((&game, &game)), std::slice::from_ref(&blue), at(154)));
         // „nie zurück“ und eine andere Szene
         let stays = Scene { back_after: None, ..game.clone() };
-        assert!(!leave.is_over(Some(&stays), &[red], at(200)));
-        assert!(!leave.is_over(Some(&stays), &[], at(900)));
+        assert!(!leave.is_over(Some((&stays, &stays)), &[red], at(200)));
+        assert!(!leave.is_over(Some((&stays, &stays)), &[], at(900)));
         assert!(!leave.is_over(None, &[], at(999)));
     }
 
