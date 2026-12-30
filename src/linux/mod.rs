@@ -253,6 +253,10 @@ pub fn limits() -> Limits {
             ));
         }
     }
+    if bus().is_err() {
+        // Dann endet das Programm mit dem Fenster, und ein zweiter Start fände es nicht.
+        return limits;
+    }
     if !tray::is_visible() && desktop() == Desktop::Mate {
         const SETTING: [&str; 2] = ["org.mate.panel", "enable-sni-support"];
         if output_of("gsettings", &["get", SETTING[0], SETTING[1]]).is_ok_and(|on| on.trim() == "true") {

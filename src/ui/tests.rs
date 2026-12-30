@@ -719,6 +719,16 @@ fn without_a_tray_icon_the_window_does_not_mention_it() {
     assert!(says(&window, "läuft weiter") && !says(&window, "Infobereich"));
 }
 
+/// Etwa ohne D-Bus
+#[test]
+fn a_program_that_ends_with_its_window_says_so() {
+    let _one = alone();
+    let mut window = window(USUAL);
+    window.state_mut().limits.ends = true;
+    window.run_steps(2);
+    assert!(says(&window, "Das Programm endet") && !says(&window, "läuft"));
+}
+
 #[test]
 fn devices_that_are_not_known_yet_are_not_missing() {
     let _one = alone();

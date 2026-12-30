@@ -1,6 +1,7 @@
 //! Sieht nach, was angeschlossen und eingestellt ist. In einem eigenen Thread, denn unter Linux antworten dabei andere
 //! Programme, und solange stünde sonst das Fenster.
 use crate::scene::{Limits, Now};
+use crate::shared::Shared;
 use crate::switch;
 use crate::system::{self, autostart, sound};
 use eframe::egui;
@@ -90,9 +91,9 @@ impl Watch {
     }
 }
 
-pub fn look() -> Seen {
-    #[cfg_attr(windows, expect(unused_mut, reason = "Windows zeigt das Symbol immer"))]
+pub fn look(shared: &Shared) -> Seen {
     let mut limits = system::limits();
+    limits.ends = !shared.is_reachable();
     #[cfg(not(windows))]
     {
         limits.no_icon = !system::tray::is_visible();

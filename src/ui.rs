@@ -96,7 +96,7 @@ impl App {
         // was vor dem Öffnen war, stand schon im Infobereich
         shared.take_report();
         shared.window_is(ctx);
-        let mut watch = picture.is_none().then(|| Watch::start(ctx, watch::LOOK_AGAIN, watch::look));
+        let mut watch = picture.is_none().then(|| Watch::start(ctx, watch::LOOK_AGAIN, || watch::look(shared)));
         let first = watch.as_mut().and_then(Watch::first);
         let mut app = Self {
             shared,
@@ -208,7 +208,9 @@ impl App {
     }
 
     fn footer(&mut self, ui: &mut egui::Ui) {
-        ui.weak(if self.limits.no_icon {
+        ui.weak(if self.limits.ends {
+            t("Das Programm endet, wenn dieses Fenster zugeht.", "The program quits when this window is closed.")
+        } else if self.limits.no_icon {
             t(
                 "Das Programm läuft weiter, wenn dieses Fenster zu ist.",
                 "The program keeps running when this window is closed.",

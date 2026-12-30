@@ -226,6 +226,8 @@ pub struct Limits {
     pub pointer: Option<&'static str>,
     /// Der Desktop zeigt gerade kein Symbol im Infobereich.
     pub no_icon: bool,
+    /// Ohne Fenster käme niemand mehr an das Programm heran. Es endet dann mit ihm.
+    pub ends: bool,
     /// was jemand sonst wissen sollte
     pub notes: Vec<&'static str>,
     /// was sich mit einem Klick ändern lässt
