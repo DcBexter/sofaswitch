@@ -72,12 +72,7 @@ jobs:
           ref: 3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
           path: .gemeinsam
           persist-credentials: false
-      # Kurznamen wie AWS-LC~2.0 wechseln beim Auspacken, aws-lc-sys würde damit jedes Mal neu übersetzt
-      - run: 'fsutil 8dot3name set C: 1'
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # nach dem Cache, dessen Schlüssel sonst mit jeder Version wechselt
+      # Kein Zwischenspeicher: Was veröffentlicht wird, entsteht nur aus diesem Commit. Das dauert 2 bis 4 Minuten länger.
       - name: Version eintragen
         run: python .gemeinsam/ablauf/version.py eintragen "$env:VERSION"
       - run: cargo build --release --locked
@@ -128,10 +123,7 @@ jobs:
           ref: 3185dbc60728e22d4bf6ae5fe02e845a51c6c825 # v0.5.0
           path: .gemeinsam
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # nach dem Cache, dessen Schlüssel sonst mit jeder Version wechselt
+      # ohne Zwischenspeicher, wie unter Windows
       - name: Version eintragen
         run: python3 .gemeinsam/ablauf/version.py eintragen "$VERSION"
       - run: sh .gemeinsam/ablauf/linux-bauen.sh
