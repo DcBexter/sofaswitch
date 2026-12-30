@@ -2,6 +2,7 @@
 use crate::scene::big_picture;
 use crate::text::tf;
 use std::path::Path;
+use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -9,7 +10,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -25,13 +26,22 @@ pub fn start(program: &str, arguments: &str) -> Result<(), String> {
     if is_running(path) || nothing_to_close {
         return Ok(());
     }
+    let (program, arguments) = (program.to_owned(), arguments.to_owned());
+    // Fragt Windows nach Administratorrechten, kehrt der Aufruf erst mit der Antwort zurück. So lange soll kein anderer
+    // Wechsel warten.
+    super::within(Duration::from_secs(10), move || open(&program, &arguments)).unwrap_or(Ok(()))
+}
+
+fn open(program: &str, arguments: &str) -> Result<(), String> {
     // viele Programme suchen ihre Dateien im eigenen Ordner
-    let folder = path.parent().filter(|_| !is_address).map(|folder| HSTRING::from(folder.as_os_str()));
+    let folder = Path::new(program).parent().filter(|_| !program.contains("://"));
+    let folder = folder.map(|folder| HSTRING::from(folder.as_os_str()));
     let (file, arguments) = (HSTRING::from(program), HSTRING::from(arguments));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        // der Thread wartet nicht auf Nachrichten, also erst zurückkehren, wenn alles getan ist
-        fMask: SEE_MASK_NOASYNC,
+        // Der Thread wartet nicht auf Nachrichten, also erst zurückkehren, wenn alles getan ist. Fehler meldet dieses
+        // Programm selbst, ein Fenster von Windows stünde vielleicht auf dem falschen Monitor.
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
         lpFile: PCWSTR(file.as_ptr()),
         lpParameters: PCWSTR(arguments.as_ptr()),
         lpDirectory: folder.as_ref().map_or(PCWSTR::null(), |folder| PCWSTR(folder.as_ptr())),
