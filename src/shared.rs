@@ -236,10 +236,16 @@ impl Shared {
         lock(&self.before).is_some()
     }
 
+    /// Erst muss ein laufender Wechsel fertig sein: Bis dahin führte es zum Stand vor dem vorigen.
+    pub fn is_undo_free(&self) -> bool {
+        self.switching().is_none()
+    }
+
     /// Zurück zu dem Stand vor dem letzten Wechsel. Noch einmal führt wieder hierher.
     pub fn undo(&self) {
         let before = lock(&self.before).clone();
-        if let Some(before) = before {
+        // das Menü kann schon offen gewesen sein, als der Wechsel begann
+        if let Some(before) = before.filter(|_| self.is_undo_free()) {
             self.switch(before);
         }
     }
@@ -1117,6 +1123,21 @@ mod tests {
         assert_eq!(sofa.machine.on(), ["TV"]);
         sofa.look(1);
         assert_eq!(sofa.machine.on(), ALL);
+    }
+
+    #[test]
+    fn undo_waits_until_the_switch_is_done() {
+        let (machine, shared, (work, orders)) = (Fake::new(), shared(&[]), channel());
+        shared.work.set(work).unwrap();
+        shared.now_to(&machine, &kept());
+        assert!(shared.can_undo() && shared.is_undo_free());
+        shared.switch(tv());
+        shared.undo();
+        assert!(shared.can_undo() && !shared.is_undo_free());
+        assert_eq!(orders.try_iter().count(), 1, "nur der Wechsel selbst");
+        shared.carry_out(&machine, &tv());
+        shared.undo();
+        assert!(orders.try_iter().count() == 1);
     }
 
     /// `--scene`, während das Programm gerade endet

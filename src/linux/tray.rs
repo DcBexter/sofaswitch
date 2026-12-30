@@ -353,7 +353,8 @@ impl ksni::Tray for Icon {
         if self.shared.can_undo() {
             let undo = Box::new(|icon: &mut Self| icon.shared.undo());
             let label = t("Letzten Wechsel rückgängig machen", "Undo last switch").into();
-            all.push(StandardItem { label, activate: undo, ..Default::default() }.into());
+            let enabled = self.shared.is_undo_free();
+            all.push(StandardItem { label, enabled, activate: undo, ..Default::default() }.into());
         }
         let edit = Box::new(|icon: &mut Self| icon.shared.show());
         all.push(
@@ -384,6 +385,25 @@ impl ksni::Tray for Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_is_locked_during_a_switch() {
+        let conf = crate::scene::Conf::default();
+        let shared: &'static Shared = Box::leak(Box::new(Shared::build(Default::default(), conf, channel().0)));
+        let icon = Icon { shared, scenes: Vec::new(), autostart: false, tip: String::new(), pictures: Vec::new() };
+        let is_free = || {
+            let item = ksni::Tray::menu(&icon).into_iter().find_map(|item| match item {
+                MenuItem::Standard(item) if item.label.contains("rückgängig") => Some(item.enabled),
+                _ => None,
+            });
+            item.expect("der Eintrag fehlt")
+        };
+        shared.pose_wait(Scene::default());
+        assert!(is_free());
+        shared.pose_switch(Some("TV"));
+        shared.pose_wait(Scene::default());
+        assert!(!is_free());
+    }
 
     /// Der Desktop fragt noch, und inzwischen speichert jemand dreimal: Danach soll er nicht noch dreimal fragen.
     #[test]

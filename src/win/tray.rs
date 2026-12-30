@@ -18,12 +18,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, EndMenu,
-    EnumThreadWindows, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, IsIconic, IsWindowVisible,
-    KillTimer, LR_SHARED, LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW,
-    RegisterClassW, RegisterWindowMessageW, SM_CXDOUBLECLK, SM_CXSMICON, SM_CYDOUBLECLK, SM_CYSMICON, SW_RESTORE,
-    SetForegroundWindow, SetTimer, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_VERTICAL, TPMPARAMS,
-    TrackPopupMenuEx, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONDBLCLK,
-    WM_TIMER, WNDCLASSW, WS_POPUP,
+    EnumThreadWindows, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, HMENU, IMAGE_ICON, IsIconic,
+    IsWindowVisible, KillTimer, LR_SHARED, LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
+    PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXDOUBLECLK, SM_CXSMICON, SM_CYDOUBLECLK, SM_CYSMICON,
+    SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_VERTICAL,
+    TPMPARAMS, TrackPopupMenuEx, WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_HOTKEY,
+    WM_LBUTTONDBLCLK, WM_TIMER, WNDCLASSW, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -307,9 +307,7 @@ impl Shared {
                     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &HSTRING::from(t("Noch keine Szene", "No scene yet")));
             }
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            if self.can_undo() {
-                add(UNDO, t("Letzten Wechsel rückgängig machen", "Undo last switch"), false);
-            }
+            self.add_undo(menu);
             add(OPEN, t("Szenen bearbeiten …", "Edit scenes …"), false);
             add(LOOK, look_for_updates(), false);
             add(AUTOSTART, start_with(), autostart);
@@ -348,6 +346,15 @@ impl Shared {
             _ => {}
         }
         chosen != 0
+    }
+
+    fn add_undo(&self, menu: HMENU) {
+        if self.can_undo() {
+            let text = HSTRING::from(t("Letzten Wechsel rückgängig machen", "Undo last switch"));
+            let flags = MF_STRING | if self.is_undo_free() { Default::default() } else { MF_GRAYED };
+            // SAFETY: AppendMenuW kopiert den Text
+            let _ = unsafe { AppendMenuW(menu, flags, UNDO as usize, &text) };
+        }
     }
 
     /// Kehrt nicht zurück: Beim Abmelden dürfte Windows das Programm danach sofort beenden.
@@ -454,6 +461,29 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetMenuState, MF_BYCOMMAND};
+
+    /// Das Menü entsteht nur, zu sehen ist es nie.
+    #[test]
+    fn undo_is_locked_during_a_switch() {
+        let shared = Shared::build(Default::default(), Default::default(), channel().0);
+        let state = || {
+            // SAFETY: das Menü lebt nur hier
+            unsafe {
+                let menu = CreatePopupMenu().unwrap();
+                shared.add_undo(menu);
+                let state = GetMenuState(menu, UNDO, MF_BYCOMMAND);
+                let _ = DestroyMenu(menu);
+                state
+            }
+        };
+        assert_eq!(state(), u32::MAX, "noch nichts rückgängig zu machen");
+        shared.pose_wait(Default::default());
+        assert_eq!(state() & MF_GRAYED.0, 0);
+        shared.pose_switch(Some("TV"));
+        shared.pose_wait(Default::default());
+        assert_ne!(state() & MF_GRAYED.0, 0);
+    }
 
     #[test]
     fn long_texts_are_cut_and_end_with_zero() {
