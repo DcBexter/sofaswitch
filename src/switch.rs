@@ -243,6 +243,9 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 println!("{} und {:?} nach {:?}", monitor.device.name, scene.sound, started.elapsed());
+                // manche Geräte melden sich nach dem Umschalten noch einmal ab
+                std::thread::sleep(Duration::from_secs(4));
+                assert!(scene.is_active(&now()), "{:?}", now());
                 false
             });
             println!("{problems:?}");
