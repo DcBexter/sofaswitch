@@ -12,7 +12,7 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use zbus::blocking::Proxy;
 use zbus::zvariant::Value;
@@ -137,19 +137,14 @@ impl Shared {
         // gleich nach der Anmeldung ist die Leiste manchmal noch nicht so weit
         let icon = Icon::new(self).assume_sni_available(true).spawn().ok();
         // Beim Anmelden der Tastenkürzel wartet der Desktop vielleicht auf eine Antwort. Meldungen sollen trotzdem kommen.
-        let (renew, renewals) = channel();
-        std::thread::spawn(move || {
+        let renew = one_at_a_time(move || {
             let mut hotkeys = Hotkeys::new(self);
-            hotkeys.register(self);
-            for () in renewals {
-                hotkeys.register(self);
-            }
+            move || hotkeys.register(self)
         });
+        renew();
         for order in orders {
             match order {
-                Order::Reload => {
-                    let _ = renew.send(());
-                }
+                Order::Reload => renew(),
                 Order::Renew => {}
                 Order::Done => {
                     if let Some(report) = self.report().filter(|report| !report.problems.is_empty()) {
@@ -174,6 +169,19 @@ impl Shared {
             // die Beschriftungen kommen beim Auffrischen neu
             refresh(icon.as_ref());
         }
+    }
+}
+
+/// Führt, was `prepare` vorbereitet, in einem eigenen Thread aus, so oft jemand darum bittet. Wer das mehrmals tut, solange
+/// es noch läuft, bekommt es danach nur einmal: Es sieht dann ohnehin alles auf einmal.
+fn one_at_a_time<F: FnMut()>(prepare: impl FnOnce() -> F + Send + 'static) -> impl Fn() {
+    let (ask, asked) = sync_channel(1);
+    std::thread::spawn(move || {
+        let mut run = prepare();
+        asked.iter().for_each(|()| run());
+    });
+    move || {
+        let _ = ask.try_send(());
     }
 }
 
@@ -370,5 +378,28 @@ impl ksni::Tray for Icon {
         });
         all.push(StandardItem { label: t("Beenden", "Quit").into(), activate: quit, ..Default::default() }.into());
         all
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Der Desktop fragt noch, und inzwischen speichert jemand dreimal: Danach soll er nicht noch dreimal fragen.
+    #[test]
+    fn several_changes_during_a_question_ask_only_once_more() {
+        let ((began, begins), (answer, answers)) = (channel(), channel::<()>());
+        let renew = one_at_a_time(move || {
+            move || {
+                began.send(()).unwrap();
+                let _ = answers.recv();
+            }
+        });
+        renew();
+        begins.recv().unwrap();
+        (0..3).for_each(|_| renew());
+        drop(answer);
+        begins.recv().unwrap();
+        assert!(begins.recv_timeout(std::time::Duration::from_millis(200)).is_err());
     }
 }
