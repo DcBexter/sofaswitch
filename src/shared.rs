@@ -1122,9 +1122,10 @@ mod tests {
     #[test]
     fn a_sound_nobody_knew_is_not_called_as_before() {
         let (machine, shared) = (Fake::new(), shared(&[tv()]));
-        machine.set(|state| state.no_sound = Some("pactl hängt".into()));
+        // die Zeit steht, sonst gäbe der Wechsel den Ton auf, bevor er hier wieder zu lesen ist
+        machine.set(|state| (state.stands_still, state.no_sound) = (true, Some("pactl hängt".into())));
         let problems = shared.asked(&machine, &tv(), |question| {
-            machine.set(|state| state.no_sound = None);
+            machine.set(|state| (state.stands_still, state.no_sound) = (false, None));
             while machine.set(|state| state.now.sound.clone()) != Some("TV sound".into()) {
                 std::thread::yield_now();
             }
