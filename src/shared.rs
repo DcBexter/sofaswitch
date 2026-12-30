@@ -118,7 +118,7 @@ impl Shared {
         SHARED.get_or_init(|| Self::build(file, conf, open))
     }
 
-    fn build(file: PathBuf, mut conf: Conf, open: Sender<()>) -> Self {
+    pub fn build(file: PathBuf, mut conf: Conf, open: Sender<()>) -> Self {
         // bevor jemand sortiert oder löscht: Danach wäre nicht mehr zu sehen, welche Szene welche Kennung hatte
         set_hotkey_ids(&mut conf.scenes);
         Shared {
