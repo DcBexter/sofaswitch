@@ -64,7 +64,7 @@ impl App {
                 self.draft = Some(self.new_draft());
             }
             let undo = |ui: &mut egui::Ui| look::button(ui, t("Letzten Wechsel rückgängig machen", "Undo last switch"));
-            if self.shared.can_undo() && ui.add_enabled_ui(self.switching.is_none(), undo).inner.clicked() {
+            if self.shared.can_undo() && ui.add_enabled_ui(self.is_free(), undo).inner.clicked() {
                 self.report = None;
                 self.shared.undo();
             }
@@ -87,6 +87,11 @@ impl App {
         }
     }
 
+    /// Einen Wechsel, der nur noch auf den Ton wartet, löst der nächste ab.
+    fn is_free(&self) -> bool {
+        self.switching.is_none() || self.shared.only_waits()
+    }
+
     /// Name und Stand, rechts daneben die Knöpfe.
     fn head(&mut self, ui: &mut egui::Ui, index: usize, scene: &Scene) {
         let is_active = scene.is_active(&self.now);
@@ -104,7 +109,7 @@ impl App {
         let signs = if index > 0 { 3.0 } else { 2.0 };
         let width = button_width(ui, switch) + signs * (look::sizes(ui.ctx()).height + ui.spacing().item_spacing.x);
         beside(ui, width, title, |ui| {
-            let is_free = self.switching.is_none();
+            let is_free = self.is_free();
             let name = tf!("{switch} zu „{}“", "{switch} to “{}”", scene.name);
             let go = ui.add_enabled_ui(is_free, |ui| look::button(ui, switch).accessible_name(name)).inner;
             if go.clicked() {
