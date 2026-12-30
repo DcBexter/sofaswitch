@@ -122,6 +122,8 @@ fn path_of(process: u32) -> windows::core::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
     #[test]
     fn finds_itself_running() {
@@ -134,7 +136,9 @@ mod tests {
     #[test]
     fn a_program_that_has_just_ended_is_not_running() {
         let shell = std::path::PathBuf::from(std::env::var_os("ComSpec").unwrap());
-        let mut child = std::process::Command::new(&shell).args(["/c", "exit"]).spawn().unwrap();
+        // Die Testdatei hat keine Konsole, ohne die Angabe ginge bei jedem Lauf ein Terminalfenster auf.
+        let mut command = std::process::Command::new(&shell);
+        let mut child = command.args(["/c", "exit"]).creation_flags(CREATE_NO_WINDOW.0).spawn().unwrap();
         child.wait().unwrap();
         // `child` hält den Prozess noch fest, die Nummer gehört also niemand anderem
         assert!(!is_process_of(child.id(), &shell));
