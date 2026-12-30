@@ -59,7 +59,7 @@ Monitore, Ton, Controller und das Starten eines Programms gehen auf allen fünf 
 - **Im Hintergrund:** Schließt man das Fenster, läuft das Programm im Infobereich weiter. Beenden lässt es sich dort im Menü.
 - **Einstellungen:** Sprache (Deutsch oder Englisch), helles oder dunkles Aussehen, der Start mit Windows und die Suche nach Updates stehen im Fenster unter **Einstellungen**.
 - **Updates:** Das Programm meldet neue Versionen und installiert sie auf Klick. **Nach Updates suchen** im Menü des Symbols sieht sofort nach. Unter **Hilfe → Über SofaSwitch** lassen sich auch frühere wählen.
-- **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Einstellungen** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer.
+- **Datenschutz:** Beim Start fragt das Programm höchstens alle sechs Stunden bei GitHub nach einer neuen Version. Das lässt sich unter **Einstellungen** abschalten. Sonst geht es nicht ins Internet, und die Szenen bleiben auf dem Computer. Wer `settings.json` weitergibt, etwa mit einer Fehlermeldung, gibt neben Szenen und Programmpfaden auch Kennungen der Geräte mit: die Bluetooth-Adresse oder Seriennummer von Controllern, unter Linux auch die Seriennummer von Monitoren.
 - **Entfernen:** in Windows über **Einstellungen → Apps**, in Ubuntu, Debian und Mint mit `sudo apt remove sofaswitch`, in Fedora mit `sudo dnf remove sofaswitch`, in openSUSE mit `sudo zypper remove sofaswitch`. Ohne Installation: in den Einstellungen des Programms **Mit Windows starten** oder **Beim Anmelden starten** abschalten und die Datei löschen. Die Einstellungen bleiben in `%APPDATA%\SofaSwitch`, unter Linux in `~/.config/sofaswitch`.
 
 ## Einblicke
