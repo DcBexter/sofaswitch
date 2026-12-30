@@ -30,15 +30,7 @@ pub fn which_scene(
         // ohne Fokus, etwa am Anfang, bekommt ihn die gewählte
         let is_set = step != 0 || ctx.memory(|memory| memory.focused().is_none());
         let mut offer = |ui: &mut egui::Ui, index: usize, name: &str| {
-            let button = big_button(ui, name, index == *chosen);
-            if is_set && index == *chosen {
-                button.request_focus();
-                button.scroll_to_me(None);
-            } else if !is_set && button.has_focus() && index != *chosen {
-                *chosen = index;
-                button.scroll_to_me(None);
-            }
-            if button.clicked() {
+            if offer(ui, name, index, chosen, is_set) {
                 done = Some(index);
             }
         };
@@ -63,6 +55,19 @@ pub fn which_scene(
     });
     let is_no = pressed & button::B != 0 || escape(ctx, &answer);
     (is_no || done.is_some()).then(|| choice.scenes.get(done.unwrap_or(last)).filter(|_| !is_no).cloned())
+}
+
+/// Eine Antwort. Ist die Wahl schon gesetzt, folgt ihr der Fokus, sonst folgt sie dem Fokus. Sagt, ob jemand klickt.
+fn offer(ui: &mut egui::Ui, name: &str, index: usize, chosen: &mut usize, is_set: bool) -> bool {
+    let button = big_button(ui, name, index == *chosen);
+    if is_set && index == *chosen {
+        button.request_focus();
+        button.scroll_to_me(None);
+    } else if !is_set && button.has_focus() && index != *chosen {
+        *chosen = index;
+        button.scroll_to_me(None);
+    }
+    button.clicked()
 }
 
 /// Aus der Ferne zu lesen, mit einem Rahmen, der auch vom Sofa aus auffällt.

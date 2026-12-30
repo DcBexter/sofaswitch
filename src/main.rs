@@ -126,6 +126,14 @@ impl Args {
         }
         Ok(args)
     }
+
+    /// Mit diesen Angaben gibt das Programm nur etwas aus.
+    fn answer(&self) -> Option<String> {
+        if self.help {
+            return Some(help());
+        }
+        self.version.then(|| format!("{NAME} {}", PROGRAM.version))
+    }
 }
 
 fn language(wanted: &str) -> Result<String, String> {
@@ -230,8 +238,8 @@ fn run(args: Args) -> ExitCode {
     if let Some(language) = &args.language {
         text::set_language(language);
     }
-    if args.help || args.version {
-        print(&if args.help { help() } else { format!("{NAME} {}", PROGRAM.version) }, false);
+    if let Some(text) = args.answer() {
+        print(&text, false);
         return ExitCode::SUCCESS;
     }
     if args.quit {
