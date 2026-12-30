@@ -173,8 +173,8 @@ extern "C" fn told_to_end(_: i32) {
     }
 }
 
-/// Beim Abmelden schickt das System SIGTERM, Strg + C im Terminal SIGINT. KDE merkt sich jede Anordnung sofort, deshalb muss eine, die noch niemand
-/// bestätigt hat, vorher wieder weg.
+/// Beim Abmelden schickt das System SIGTERM, Strg + C im Terminal SIGINT. KDE merkt sich jede Anordnung sofort, deshalb
+/// muss eine, die noch niemand bestätigt hat, vorher wieder weg.
 fn quit_on_signal(shared: &'static Shared) {
     const SIGINT: i32 = 2;
     const SIGTERM: i32 = 15;
