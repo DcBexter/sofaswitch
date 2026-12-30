@@ -18,6 +18,17 @@ const STEADY: Duration = Duration::from_secs(2);
 /// Lässt sich der Ton so lange nicht einmal abfragen, wird es auch danach nichts.
 const SOUND_ANSWERS: Duration = Duration::from_secs(3);
 
+/// Wann ein Wechsel nicht mehr auf den Ton warten soll.
+#[derive(Default)]
+pub struct Haste {
+    /// Das Programm will enden.
+    pub closing: AtomicBool,
+    /// Der nächste Wechsel steht schon an.
+    pub next: AtomicBool,
+    /// An den Monitoren ändert sich nichts mehr, es fehlt nur noch der Ton. Dann darf der nächste Wechsel diesen ablösen.
+    pub only_sound: AtomicBool,
+}
+
 /// Was ein Wechsel ergeben hat.
 pub struct Outcome {
     pub problems: Vec<String>,
@@ -78,18 +89,18 @@ pub fn unexpected() -> String {
 /// niemand bestätigt hat. Bei Nein geht alles zurück, auch der Ton. Kann niemand antworten, wechselt eine solche Szene
 /// gar nicht erst.
 ///
-/// Wird `closing` wahr, will das Programm enden: Dann wartet hier nichts mehr auf den Ton.
+/// `haste` kann das Warten auf den Ton abkürzen.
 pub fn to(
     machine: &impl Machine,
     scene: &Scene,
     now: &Now,
-    closing: &AtomicBool,
+    haste: &Haste,
     ask: Option<&mut dyn FnMut() -> bool>,
 ) -> Outcome {
     // AssertUnwindSafe: Danach zählt nur noch `now`, und das ändert hier niemand
-    catch_unwind(AssertUnwindSafe(|| change(machine, scene, now, closing, ask))).unwrap_or_else(|_| {
+    catch_unwind(AssertUnwindSafe(|| change(machine, scene, now, haste, ask))).unwrap_or_else(|_| {
         let mut problems = vec![unexpected()];
-        problems.extend(go_back(machine, now, closing));
+        problems.extend(go_back(machine, now, &haste.closing));
         Outcome { problems, reached: None }
     })
 }
@@ -98,21 +109,24 @@ fn change(
     machine: &impl Machine,
     scene: &Scene,
     now: &Now,
-    closing: &AtomicBool,
+    haste: &Haste,
     ask: Option<&mut dyn FnMut() -> bool>,
 ) -> Outcome {
+    let closing = &haste.closing;
     let change = match change_monitors(machine, scene, now, closing, ask.is_some()) {
         Ok(change) => change,
         Err(problems) => return Outcome { problems, reached: None },
     };
     let steady = if change.is_new { STEADY } else { Duration::ZERO };
+    haste.only_sound.store(!change.is_new, Relaxed);
+    let longest = || if !change.is_new && haste.next.load(Relaxed) { Duration::ZERO } else { SOUND_COMES };
     let goes_on = AtomicBool::new(true);
     // Der Ton zieht um, während die Frage noch offen ist: Bis zur Antwort käme er sonst aus dem falschen Raum.
     let (sound, is_seen, lasting) = std::thread::scope(|threads| {
         let sound = threads.spawn(|| {
             machine.set_up_thread();
             let goes_on = || goes_on.load(Relaxed) && !closing.load(Relaxed);
-            scene.sound.as_ref().map_or(Ok(()), |device| change_sound(machine, device, steady, goes_on))
+            scene.sound.as_ref().map_or(Ok(()), |device| change_sound(machine, device, steady, longest, goes_on))
         });
         let is_seen = !change.is_daring || ask.is_some_and(|ask| ask());
         goes_on.store(is_seen, Relaxed);
@@ -220,7 +234,7 @@ fn go_back(machine: &impl Machine, before: &Now, closing: &AtomicBool) -> Vec<St
     };
     let steady = if closing.load(Relaxed) { Duration::ZERO } else { STEADY };
     problems.extend(match current_sound(before) {
-        Some(device) => change_sound(machine, device, steady, || true).err(),
+        Some(device) => change_sound(machine, device, steady, || SOUND_COMES, || true).err(),
         None => before.unread_sound.as_ref().map(|problem| {
             tf!(
                 "Welches Gerät vorher den Ton hatte, ließ sich nicht abfragen, er bleibt jetzt, wie er ist. ({problem})",
@@ -280,11 +294,13 @@ fn move_sound(machine: &impl Machine, wanted: &Device) -> Sound {
     machine.make_current(device).map_or_else(Sound::Refused, |()| Sound::Moved)
 }
 
-/// Wartet auf das Gerät und darauf, dass es `steady` lang der Standard bleibt. Hört auf, sobald `goes_on` falsch wird.
+/// Wartet auf das Gerät, höchstens `longest`, und darauf, dass es `steady` lang der Standard bleibt. Hört auf, sobald
+/// `goes_on` falsch wird.
 fn change_sound(
     machine: &impl Machine,
     wanted: &Device,
     steady: Duration,
+    longest: impl Fn() -> Duration,
     goes_on: impl Fn() -> bool,
 ) -> Result<(), String> {
     let started = machine.time();
@@ -307,7 +323,7 @@ fn change_sound(
             Sound::Refused(error) => problem = error,
             _ => {}
         }
-        if now - started > SOUND_COMES {
+        if now - started >= longest() {
             return if since.is_some() { Ok(()) } else { Err(problem) };
         }
         machine.wait(Duration::from_millis(250));
@@ -324,7 +340,7 @@ mod tests {
     use std::time::Instant;
 
     fn to(scene: &Scene, ask: &mut dyn FnMut() -> bool) -> Vec<String> {
-        super::to(&Computer, scene, &now(), &AtomicBool::new(false), Some(ask)).problems
+        super::to(&Computer, scene, &now(), &Haste::default(), Some(ask)).problems
     }
 
     fn places() -> Vec<(isize, Area)> {

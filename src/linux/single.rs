@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::io::{PipeWriter, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -92,7 +92,7 @@ fn switch_here(name: &str, file: &Path) -> Vec<String> {
     let Some(scene) = conf.scenes.iter().find(|scene| scene.name == name) else { return unknown(name) };
     let problems = switch::look(&Computer, scene.has_monitors(), false).map_or_else(
         |problem| vec![problem],
-        |now| switch::to(&Computer, scene, &now, &AtomicBool::new(false), None).problems,
+        |now| switch::to(&Computer, scene, &now, &switch::Haste::default(), None).problems,
     );
     if !problems.is_empty() {
         // wer ein Tastenkürzel gedrückt hat, sieht keine Ausgabe

@@ -2,7 +2,7 @@
 //! Den Infobereich selbst und die Tastenkürzel ergänzt `system::tray`.
 use crate::controller::{Hold, Leave, Wanted, Watch, scenes_for};
 use crate::scene::{Conf, Device, Hotkey, Scene, set_hotkey_ids};
-use crate::switch::{self, Computer, Machine};
+use crate::switch::{self, Computer, Haste, Machine};
 use crate::system::{controllers, tray::Tray};
 use crate::text::{t, tf};
 use rust_bausteine::settings;
@@ -55,8 +55,8 @@ pub struct Shared {
     choice: Mutex<Option<Choice>>,
     /// Zu diesen Szenen geht es noch, zur ersten gerade.
     pending: Mutex<VecDeque<String>>,
-    /// Das Programm will enden: Es beginnt kein Wechsel mehr, und eine offene Frage zählt als Nein.
-    closing: AtomicBool,
+    /// Will das Programm enden, beginnt kein Wechsel mehr, und eine offene Frage zählt als Nein.
+    haste: Haste,
     /// der Stand vor dem letzten Wechsel
     before: Mutex<Option<Scene>>,
     /// die Szene, zu der es zuletzt ging
@@ -129,7 +129,7 @@ impl Shared {
             question: Mutex::default(),
             choice: Mutex::default(),
             pending: Mutex::default(),
-            closing: AtomicBool::new(false),
+            haste: Haste::default(),
             before: Mutex::default(),
             running: Mutex::default(),
             listening: AtomicBool::new(false),
@@ -195,9 +195,16 @@ impl Shared {
     /// Dasselbe, und `tell` erfährt am Ende, was nicht geklappt hat.
     pub fn switch_and_tell(&self, scene: Scene, tell: Option<Sender<Vec<String>>>) {
         if let Some(work) = self.work.get() {
-            lock(&self.pending).push_back(scene.name.clone());
+            let mut pending = lock(&self.pending);
+            pending.push_back(scene.name.clone());
+            self.haste.next.store(pending.len() > 1, Relaxed);
             let _ = work.send(Order { scene, tell });
         }
+    }
+
+    /// Der Wechsel wartet nur noch auf ein Tongerät. Der nächste löst ihn ab.
+    pub fn only_waits(&self) -> bool {
+        self.haste.only_sound.load(Relaxed)
     }
 
     /// Zu dieser Szene geht es gerade.
@@ -217,7 +224,7 @@ impl Shared {
     pub fn wind_up(&self) {
         // länger als ein Fernseher zum Umschalten braucht, danach endet das Programm trotzdem
         const LONGEST: Duration = Duration::from_secs(25);
-        self.closing.store(true, Relaxed);
+        self.haste.closing.store(true, Relaxed);
         self.decline();
         let started = Instant::now();
         while self.switching().is_some() && started.elapsed() < LONGEST {
@@ -246,7 +253,7 @@ impl Shared {
         let (answer, answered) = channel();
         *lock(&self.question) = Some(Question { until: Instant::now() + ANSWER, answer });
         // erst nach der Frage: So übersieht `wind_up` keine, die gerade erst beginnt
-        if self.closing.load(Relaxed) {
+        if self.haste.closing.load(Relaxed) {
             return false;
         }
         self.show();
@@ -324,14 +331,19 @@ impl Shared {
         let problems = catch_unwind(AssertUnwindSafe(|| self.change(machine, scene)))
             .unwrap_or_else(|_| vec![switch::unexpected()]);
         *lock(&self.question) = None;
-        lock(&self.pending).pop_front();
+        self.haste.only_sound.store(false, Relaxed);
+        {
+            let mut pending = lock(&self.pending);
+            pending.pop_front();
+            self.haste.next.store(pending.len() > 1, Relaxed);
+        }
         *lock(&self.report) = Some(Report { scene: scene.name.clone(), problems: problems.clone() });
         self.done();
         problems
     }
 
     fn change(&self, machine: &impl Machine, scene: &Scene) -> Vec<String> {
-        if self.closing.load(Relaxed) {
+        if self.haste.closing.load(Relaxed) {
             return vec![tf!(
                 "{} wird gerade beendet, es wurde nichts geändert.",
                 "{} is just quitting, nothing was changed.",
@@ -354,12 +366,12 @@ impl Shared {
             is_seen = self.ask();
             is_seen
         };
-        let done = switch::to(machine, scene, &now, &self.closing, Some(&mut ask));
+        let done = switch::to(machine, scene, &now, &self.haste, Some(&mut ask));
         if is_seen {
             self.set_kept(scene);
         }
         // beim Abmelden bleiben nur Sekunden, und den Stand danach braucht niemand mehr
-        if self.closing.load(Relaxed) {
+        if self.haste.closing.load(Relaxed) {
             return done.problems;
         }
         let after = switch::look(machine, before.has_monitors(), before.sound.is_some());
@@ -648,7 +660,7 @@ mod tests {
     #[test]
     fn who_quits_is_not_asked_anymore() {
         let (shared, started) = (shared(&[]), Instant::now());
-        shared.closing.store(true, Relaxed);
+        shared.haste.closing.store(true, Relaxed);
         assert!(!shared.ask() && started.elapsed() < Duration::from_secs(5));
     }
 
@@ -744,6 +756,45 @@ mod tests {
         assert_eq!(machine.set(|state| state.clock), Duration::ZERO);
     }
 
+    /// Fehlt nur ein Tongerät, kann es noch kommen. Wer inzwischen etwas anderes wählt, muss darauf nicht warten.
+    #[test]
+    fn a_missing_sound_does_not_hold_up_the_next_switch() {
+        let (machine, shared, (work, _orders)) = (Fake::new(), shared(&[]), channel());
+        shared.work.set(work).unwrap();
+        machine.set(|state| state.stands_still = true);
+        let headphones = Scene { sound: Some(device("Headphones")), ..Default::default() };
+        let problems = std::thread::scope(|threads| {
+            let done = threads.spawn(|| shared.now_to(&machine, &headphones));
+            while !shared.only_waits() {
+                std::thread::yield_now();
+            }
+            shared.switch(kept());
+            done.join().unwrap()
+        });
+        assert!(problems[0].contains("„Headphones“ ist nicht da"), "{problems:?}");
+        assert!(!shared.only_waits());
+    }
+
+    /// Der Ton eines Fernsehers, der gerade erst angeht, braucht seine Zeit.
+    #[test]
+    fn the_sound_of_a_new_monitor_may_take_longer() {
+        let (machine, shared, (work, _orders)) = (Fake::new(), shared(&[]), channel());
+        shared.work.set(work).unwrap();
+        machine.set(|state| (state.stands_still, state.now.sounds) = (true, vec![device("Speakers")]));
+        std::thread::scope(|threads| {
+            let done = threads.spawn(|| shared.now_to(&machine, &kept()));
+            while machine.on() != ["TV"] {
+                std::thread::yield_now();
+            }
+            shared.switch(tv());
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!shared.only_waits());
+            machine.set(|state| (state.stands_still, state.now.sounds) = (false, vec![device("TV sound")]));
+            assert_eq!(done.join().unwrap(), [""; 0]);
+        });
+        assert_eq!(machine.set(|state| state.now.sound.clone()), Some("TV sound".into()));
+    }
+
     #[test]
     fn why_there_is_no_sound() {
         let (machine, shared) = (Fake::new(), shared(&[]));
@@ -758,7 +809,7 @@ mod tests {
         let machine = Fake::new();
         let to = |scene: &Scene| {
             let now = switch::look(&machine, true, true).unwrap();
-            switch::to(&machine, scene, &now, &AtomicBool::new(false), None).problems
+            switch::to(&machine, scene, &now, &switch::Haste::default(), None).problems
         };
         let problems = to(&tv());
         assert!(problems[0].contains("Es wurde nichts geändert"), "{problems:?}");
