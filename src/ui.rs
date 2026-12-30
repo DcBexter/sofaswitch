@@ -317,8 +317,8 @@ impl eframe::App for App {
     }
 }
 
-/// Aus der Taskleiste lässt sich auch ein verkleinertes oder verdecktes Fenster schließen. Die Frage soll trotzdem zu sehen sein.
-fn come_back(ctx: &egui::Context) {
+/// Holt das Fenster nach vorn, auch ein verkleinertes oder verdecktes. Sonst bliebe eine Frage darin unbemerkt.
+pub fn come_back(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     // Unter Wayland darf sich kein Programm selbst nach vorn holen, nur um Aufmerksamkeit bitten.

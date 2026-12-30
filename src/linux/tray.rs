@@ -105,8 +105,7 @@ impl Shared {
             return self.open_window();
         }
         if let Some(window) = &*lock(&self.tray.window) {
-            window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            window.send_viewport_cmd(egui::ViewportCommand::Focus);
+            crate::ui::come_back(window);
             window.request_repaint();
         }
     }
