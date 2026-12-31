@@ -7,7 +7,7 @@ use crate::{controller::button, example};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use place::{SMALLEST as SMALL, USUAL};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, MutexGuard, mpsc::channel};
 use std::time::Instant;
 
@@ -55,6 +55,21 @@ fn press<S>(window: &mut Harness<'static, S>, key: egui::Key) {
 fn click(window: &mut Window, label: &str) {
     window.get_by_label(label).click();
     window.run_steps(5);
+}
+
+/// Klick, Eingabetaste und Leertaste auf einem Knopf: Was davon hat einen Wechsel begonnen?
+fn what_starts(window: &mut Window, label: &str) -> [bool; 3] {
+    [None, Some(egui::Key::Enter), Some(egui::Key::Space)].map(|key| {
+        window.state_mut().report = Some(Report { scene: String::new(), problems: Vec::new() });
+        window.get_by_label(label).focus();
+        window.run_steps(3);
+        match key {
+            None => click(window, label),
+            Some(key) => press(window, key),
+        }
+        // mit einem neuen Wechsel geht die Meldung zum letzten
+        window.state().report.is_none()
+    })
 }
 
 fn focus<S>(window: &Harness<'static, S>) -> String {
@@ -613,11 +628,14 @@ fn every_display_stands_out_from_the_ground() {
 fn while_switching_nothing_else_can_be_started() {
     let _one = alone();
     let mut window = window(USUAL);
-    let is_locked = |window: &Window| window.get_by_label("Wechseln zu „Wohnzimmer“").accesskit_node().is_disabled();
+    let button = "Wechseln zu „Wohnzimmer“";
+    let is_locked = |window: &Window| window.get_by_label(button).accesskit_node().is_disabled();
     assert!(!is_locked(&window));
+    assert_eq!(what_starts(&mut window, button), [true; 3]);
     window.state_mut().switching = Some("Wohnzimmer".into());
     window.run_steps(3);
     assert!(is_locked(&window) && says(&window, "Wechselt zu „Wohnzimmer“"));
+    assert_eq!(what_starts(&mut window, button), [false; 3]);
     window.state_mut().switching = None;
     window.run_steps(3);
     assert!(!is_locked(&window) && !says(&window, "Wechselt zu"));
@@ -689,18 +707,23 @@ fn whoever_waits_for_sound_may_choose_again() {
     window.run_steps(3);
     assert!(!is_locked(&window, "Wechseln zu „Wohnzimmer“"));
     assert!(is_locked(&window, "Letzten Wechsel rückgängig machen"));
+    assert_eq!(what_starts(&mut window, "Wechseln zu „Wohnzimmer“"), [true; 3]);
+    assert_eq!(what_starts(&mut window, "Letzten Wechsel rückgängig machen"), [false; 3]);
     window.state_mut().switching = None;
     window.run_steps(3);
     assert!(!is_locked(&window, "Letzten Wechsel rückgängig machen"));
+    assert_eq!(what_starts(&mut window, "Letzten Wechsel rückgängig machen"), [true; 3]);
 }
 
 /// Unter Linux antwortet dabei ein anderes Programm, manchmal erst nach Sekunden.
 #[test]
 fn a_button_in_the_footer_does_not_stop_the_window() {
     static IS_ANSWERED: AtomicBool = AtomicBool::new(false);
+    static COUNT: AtomicU32 = AtomicU32::new(0);
     let _one = alone();
     let mut window = window(USUAL);
     let slow = || {
+        COUNT.fetch_add(1, Relaxed);
         let started = Instant::now();
         while !IS_ANSWERED.load(Relaxed) && started.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(5));
@@ -713,12 +736,14 @@ fn a_button_in_the_footer_does_not_stop_the_window() {
     click(&mut window, "Einschalten");
     assert!(started.elapsed() < Duration::from_secs(4) && !says(&window, "Ging nicht"));
     assert!(window.get_by_label("Einschalten").accesskit_node().is_disabled(), "zweimal braucht es niemand");
+    what_starts(&mut window, "Einschalten");
     IS_ANSWERED.store(true, Relaxed);
     while !says(&window, "Ging nicht") {
         assert!(started.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(5));
         window.run_steps(1);
     }
+    assert_eq!(COUNT.load(Relaxed), 1);
     click(&mut window, "OK");
     assert!(!window.get_by_label("Einschalten").accesskit_node().is_disabled());
 }
