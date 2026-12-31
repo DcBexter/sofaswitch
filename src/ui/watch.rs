@@ -179,6 +179,22 @@ mod tests {
         assert!(looks.recv_timeout(Duration::from_secs(10)).is_ok());
     }
 
+    /// Dauert eine Abfrage länger als die Pause bis zur nächsten, stauten sich sonst die Aufträge.
+    #[test]
+    fn a_slow_query_is_not_ordered_twice() {
+        let (answer, waits) = channel();
+        let mut watch = Watch::start(&egui::Context::default(), Duration::ZERO, move || waits.recv().unwrap());
+        assert!(watch.take().is_none() && watch.take().is_none());
+        assert_eq!(watch.number, 1);
+        (0..2).for_each(|_| answer.send(seen(true)).unwrap());
+        let until = Instant::now() + LONGEST;
+        while watch.take().is_none() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(watch.number, 2, "danach die nächste");
+    }
+
     #[test]
     fn what_was_seen_before_a_change_does_not_count() {
         let ((answer, waits), (begun, has_begun)) = (channel(), channel());
