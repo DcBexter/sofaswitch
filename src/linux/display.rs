@@ -42,7 +42,10 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
 
 /// Schaltet auf diese Anordnung um und wartet, bis der Desktop damit fertig ist. Beide Listen nennen dieselben Monitore
 /// in derselben Reihenfolge.
-pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
+///
+/// `_lasting` macht hier keinen Unterschied: GNOME, Cinnamon und X11 vergessen die Anordnung mit dem Abmelden immer, KDE
+/// merkt sie sich immer sofort.
+pub fn apply(now: &[Monitor], wanted: &[Monitor], _lasting: bool) -> Result<(), String> {
     let mut wanted = wanted.to_vec();
     let areas = || wanted.iter().filter(|monitor| monitor.on).map(|monitor| monitor.area);
     let corner = (areas().map(|area| area.left).min(), areas().map(|area| area.top).min());
@@ -69,6 +72,11 @@ pub fn apply(now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
         return Ok(());
     }
     Err(t("Der Desktop hat die Monitore nicht umgeschaltet.", "The desktop did not switch the displays.").into())
+}
+
+/// Siehe [`apply`].
+pub fn make_lasting() -> Result<(), String> {
+    Ok(())
 }
 
 pub fn main_monitor() -> Option<Monitor> {

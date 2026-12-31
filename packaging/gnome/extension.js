@@ -19,7 +19,7 @@ const INTERFACE = `<node><interface name="${NAME}">
   </method>
 </interface></node>`;
 
-const TYPES = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.UTILITY];
+const TYPES = new Set([Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.UTILITY]);
 
 function monitorAt([x, y]) {
     for (let index = 0; index < global.display.get_n_monitors(); index++) {
@@ -48,7 +48,7 @@ class Service {
             return;
         for (const {meta_window: window} of global.get_window_actors()) {
             // ohne die Symbole auf dem Schreibtisch, sie sind auch ein Fenster
-            if (TYPES.includes(window.get_window_type()) && !window.is_skip_taskbar() && window.get_monitor() === source)
+            if (TYPES.has(window.get_window_type()) && !window.is_skip_taskbar() && window.get_monitor() === source)
                 this._move(window, `${from}`, `${to}`, target);
         }
     }

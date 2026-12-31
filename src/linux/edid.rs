@@ -1,4 +1,5 @@
 //! Wie ein Monitor heißt, steht in seinem EDID, 128 Bytes, die er selbst meldet.
+use crate::layout::built_in;
 
 /// Der Name wie auf der Verpackung, etwa „LG ULTRAGEAR“. Eingebaute Bildschirme haben oft keinen.
 pub fn name(edid: &[u8]) -> Option<String> {
@@ -30,8 +31,8 @@ pub fn read(connector: &str) -> Option<Vec<u8>> {
 
 /// Was ohne Namen im EDID übrig bleibt.
 pub fn name_or(edid: Option<&[u8]>, connector: &str) -> String {
-    let built_in = ["eDP", "LVDS", "DSI"].iter().any(|kind| connector.starts_with(kind));
-    edid.and_then(name).unwrap_or_else(|| if built_in { "Eingebauter Bildschirm".into() } else { connector.into() })
+    let is_built_in = ["eDP", "LVDS", "DSI"].iter().any(|kind| connector.starts_with(kind));
+    edid.and_then(name).unwrap_or_else(|| if is_built_in { built_in() } else { connector.into() })
 }
 
 #[cfg(test)]

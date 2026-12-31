@@ -11,13 +11,14 @@ repository = "https://github.com/DcBexter/sofaswitch"
 eframe = { version = "0.38.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Aussehen, Einstellungen und Updates, für alle Programme gleich
-rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.4.19", features = ["look", "settings", "update", "window"] }
+rust-bausteine = { git = "https://github.com/DcBexter/rust-bausteine", tag = "v0.5.3", features = ["look", "settings", "update", "window"] }
 serde = { version = "1", features = ["derive"] }
 rfd = "0.18"
 sys-locale = "0.3"
 
 [target.'cfg(windows)'.dependencies]
-# das Makro `interface` in sound.rs verlangt es unter eigenem Namen
+# 0.62 statt 0.101: Das verlangen accesskit und wgpu im Fenster, sonst wären zwei Fassungen im Programm
+# windows-core verlangt das Makro `interface` in sound.rs unter eigenem Namen
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
@@ -28,7 +29,6 @@ windows = { version = "0.62.2", features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Security",
-    "Win32_Storage_FileSystem",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
@@ -44,15 +44,21 @@ windows = { version = "0.62.2", features = [
 ] }
 
 [target.'cfg(not(windows))'.dependencies]
-# Infobereich
+# Infobereich. ksni 0.4 braucht zbus 6, siehe unten
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 # die Antworten von pactl und kscreen-doctor
 serde_json = "1"
 # der Mauszeiger in KDE Plasma
 wayland-client = "0.31"
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+# 0.13 statt 0.14, weil winit und arboard im Fenster es verlangen
 x11rb = { version = "0.13", features = ["randr"] }
+# 5 statt 6, solange accesskit im Fenster 5 verlangt: https://github.com/AccessKit/accesskit/issues/881
 zbus = "5"
+
+# Fenster ohne Bildschirm testen, dieselbe Fassung wie eframe
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }

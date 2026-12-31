@@ -80,6 +80,8 @@ fn after(held: u16, event: &[u8]) -> u16 {
             };
             set(held, bit, value != 0)
         }
+        // SYN_DROPPED: Der Kernel hat etwas verworfen. Lieber gilt nichts als gedrückt als etwas, das längst los ist.
+        (0, 3) => 0,
         // das Steuerkreuz als Achsen: links und rechts, oben und unten
         (3, 0x10) => set(set(held, 2, value < 0), 3, value > 0),
         (3, 0x11) => set(set(held, 0, value < 0), 1, value > 0),
@@ -163,5 +165,7 @@ mod tests {
         assert_eq!(after(held, &event(3, 0x11, 0)), button::A);
         assert_eq!(after(held, &event(1, 0x130, 0)), button::DOWN);
         assert_eq!(after(held, &event(0, 0, 0)), held);
+        // Der Kernel hat Ereignisse verworfen, vielleicht auch das Loslassen
+        assert_eq!(after(held, &event(0, 3, 0)), 0);
     }
 }

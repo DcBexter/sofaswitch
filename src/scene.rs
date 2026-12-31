@@ -17,7 +17,7 @@ impl Device {
     /// Dann zählt der Name, aber nur, wenn ihn genau eines trägt.
     pub fn find<'a>(&self, all: &'a [Device]) -> Option<&'a Device> {
         all.iter().find(|device| device.id == self.id).or_else(|| {
-            let mut same = all.iter().filter(|device| device.name == self.name);
+            let mut same = all.iter().filter(|device| layout::is_same_name(&device.name, &self.name));
             same.next().filter(|_| same.next().is_none())
         })
     }
@@ -39,6 +39,13 @@ impl Hotkey {
     /// normal tippen.
     pub fn is_usable(self) -> bool {
         self.ctrl || self.alt || self.win || matches!(self.key, 0x70..=0x87 | 0xA6..=0xB7)
+    }
+
+    /// Damit bedient man fast jedes Programm: Strg + C, Alt + F4. Systemweit vergeben, geht es dort nicht mehr.
+    pub fn is_everyday(self) -> bool {
+        const F4: u16 = 0x73;
+        let is_f_key = matches!(self.key, 0x70..=0x87);
+        !self.win && self.ctrl != self.alt && (!is_f_key || self.key == F4)
     }
 
     /// „Strg + Alt + P“; `key_name` nennt die Taste selbst.
@@ -68,6 +75,8 @@ pub struct Scene {
     /// die neue Standardausgabe; ohne bleibt es die bisherige
     pub sound: Option<Device>,
     pub hotkey: Option<Hotkey>,
+    /// siehe [`set_hotkey_ids`]; leer nur bei einer neuen und in Dateien älterer Versionen
+    pub hotkey_id: String,
     pub move_windows: bool,
     pub move_pointer: bool,
     /// wechselt von selbst, sobald dieser Controller angeht
@@ -90,6 +99,7 @@ impl Default for Scene {
             kept: false,
             sound: None,
             hotkey: None,
+            hotkey_id: String::new(),
             move_windows: true,
             move_pointer: true,
             controller: None,
@@ -107,6 +117,11 @@ impl Scene {
         self.monitor.is_some() || !self.layout.is_empty()
     }
 
+    /// Stehen und leuchten die Monitore danach genauso? Dann gilt ein Ja zu der einen auch für die andere.
+    pub fn is_arranged_like(&self, other: &Scene) -> bool {
+        (&self.layout, &self.monitor) == (&other.layout, &other.monitor)
+    }
+
     /// Gilt sie gerade? Eine Szene, die weder Monitore noch Ton ändert, gilt nie.
     pub fn is_active(&self, now: &Now) -> bool {
         let monitors = !self.has_monitors()
@@ -116,6 +131,11 @@ impl Scene {
             .as_ref()
             .is_none_or(|device| device.find(&now.sounds).is_some_and(|found| Some(&found.id) == now.sound.as_ref()));
         (self.has_monitors() || self.sound.is_some()) && monitors && sound
+    }
+
+    /// Tut sie überhaupt etwas?
+    pub fn does_something(&self) -> bool {
+        self.has_monitors() || self.sound.is_some() || !self.program.trim().is_empty()
     }
 
     /// Schaltet sie einen Monitor ein, der gerade aus ist? Dann kommt vielleicht auch ihr Ton erst mit ihm.
@@ -140,6 +160,33 @@ impl Scene {
     }
 }
 
+/// Gibt jeder Szene, die noch keine hat, eine Kennung für ihr Tastenkürzel. Die behält sie, auch mit anderem Namen und an
+/// anderer Stelle: Unter Wayland merkt sich der Desktop das Kürzel dazu und fragte sonst noch einmal.
+pub fn set_hotkey_ids(scenes: &mut [Scene]) {
+    let ids = hotkey_ids(scenes);
+    for (scene, id) in scenes.iter_mut().zip(ids) {
+        scene.hotkey_id = id;
+    }
+}
+
+/// Wer noch keine Kennung hat, bekommt seinen Namen. Wollen mehrere denselben, bekommt ihn die, die ihn schon hatte, sonst
+/// die erste, und die anderen eine Nummer dazu.
+fn hotkey_ids(scenes: &[Scene]) -> Vec<String> {
+    let wanted = |scene: &Scene| if scene.hotkey_id.is_empty() { &scene.name } else { &scene.hotkey_id }.clone();
+    let rank = |at: usize| (scenes[at].hotkey_id.is_empty(), at);
+    let mut all: Vec<String> = Vec::new();
+    for (at, scene) in scenes.iter().enumerate() {
+        let plain = wanted(scene);
+        let is_first = !(0..scenes.len()).any(|other| rank(other) < rank(at) && wanted(&scenes[other]) == plain);
+        // eine andere Szene kann schon so heißen
+        let is_used = |id: &String| all.contains(id) || scenes.iter().any(|other| *id == wanted(other));
+        let numbered = || (2..).map(|number| format!("{plain}-{number}")).find(|id| !is_used(id));
+        let number = if is_first { None } else { numbered() };
+        all.push(number.unwrap_or(plain));
+    }
+    all
+}
+
 /// Der Sofamodus von Steam: Adresse und Beschriftung.
 pub fn big_picture() -> [(&'static str, &'static str); 2] {
     [
@@ -156,6 +203,8 @@ pub struct Now {
     pub sounds: Vec<Device>,
     /// Kennung der Standardausgabe
     pub sound: Option<String>,
+    /// warum niemand weiß, welche Ausgabe gerade gilt
+    pub unread_sound: Option<String>,
     pub controllers: Vec<Device>,
 }
 
@@ -175,6 +224,10 @@ pub struct Limits {
     pub windows: Option<&'static str>,
     /// Mauszeiger mitnehmen
     pub pointer: Option<&'static str>,
+    /// Der Desktop zeigt gerade kein Symbol im Infobereich.
+    pub no_icon: bool,
+    /// Ohne Fenster käme niemand mehr an das Programm heran. Es endet dann mit ihm.
+    pub ends: bool,
     /// was jemand sonst wissen sollte
     pub notes: Vec<&'static str>,
     /// was sich mit einem Klick ändern lässt
@@ -262,6 +315,28 @@ impl Area {
 mod tests {
     use super::*;
 
+    /// Ältere Versionen zählten gleiche Namen jedes Mal neu durch. Dieselben Kennungen gelten weiter, sonst fragte der
+    /// Desktop bei jedem noch einmal.
+    #[test]
+    fn a_scene_keeps_the_id_of_its_hotkey() {
+        let named = |name: &str| Scene { name: name.into(), ..Default::default() };
+        let ids = |scenes: &mut [Scene]| {
+            set_hotkey_ids(scenes);
+            scenes.iter().map(|scene| scene.hotkey_id.clone()).collect::<Vec<_>>()
+        };
+        let mut scenes = ["TV", "TV", "TV-2", "Desk", "TV"].map(named).to_vec();
+        assert_eq!(ids(&mut scenes), ["TV", "TV-3", "TV-2", "Desk", "TV-4"]);
+        // umsortiert, umbenannt, gelöscht
+        scenes.swap(0, 1);
+        scenes[1].name = "Sofa".into();
+        assert_eq!(ids(&mut scenes), ["TV-3", "TV", "TV-2", "Desk", "TV-4"]);
+        scenes.remove(1);
+        assert_eq!(ids(&mut scenes), ["TV-3", "TV-2", "Desk", "TV-4"]);
+        // eine neue mit dem Namen einer anderen nimmt ihr nichts weg, auch nicht weiter oben
+        scenes.insert(0, named("TV-3"));
+        assert_eq!(ids(&mut scenes)[..2], ["TV-3-2", "TV-3"]);
+    }
+
     #[test]
     fn a_tv_that_is_off_may_bring_its_sound() {
         let monitor = |name: &str, on| Monitor {
@@ -326,6 +401,17 @@ mod tests {
     }
 
     #[test]
+    fn hotkeys_other_programs_live_on() {
+        let with = |ctrl, alt, shift, key| Hotkey { ctrl, alt, shift, key, ..Default::default() }.is_everyday();
+        // Strg + C, Strg + Umschalt + T, Alt + F4, Alt + Tab
+        assert!(with(true, false, false, 0x43) && with(true, false, true, 0x54));
+        assert!(with(false, true, false, 0x73) && with(false, true, false, 0x09));
+        // Strg + Alt + S, Strg + F9, F8
+        assert!(!with(true, true, false, 0x53) && !with(true, false, false, 0x78) && !with(false, false, false, 0x77));
+        assert!(!Hotkey { win: true, ctrl: true, key: 0x43, ..Default::default() }.is_everyday());
+    }
+
+    #[test]
     fn a_hotkey_reads_as_on_the_keyboard() {
         let hotkey = Hotkey { ctrl: true, alt: true, key: 0x50, ..Default::default() };
         assert_eq!(hotkey.text(|_| "P".into()), "Strg + Alt + P");
@@ -349,11 +435,10 @@ mod tests {
 
     /// über die Datei wie im Programm, damit serde_json keine eigene Abhängigkeit wird
     fn serde_json(text: &str) -> Conf {
-        let file = std::env::temp_dir().join(format!("sofaswitch-{}.json", std::process::id()));
+        let folder = crate::test_folder::TestFolder::new("older");
+        let file = folder.join("settings.json");
         std::fs::write(&file, text).unwrap();
-        let conf = rust_bausteine::settings::load(&file).ok().flatten().unwrap();
-        std::fs::remove_file(file).unwrap();
-        conf
+        rust_bausteine::settings::load(&file).ok().flatten().unwrap()
     }
 
     const PC: Area = Area { left: 0, top: 0, right: 2560, bottom: 1400 };

@@ -162,8 +162,8 @@ fn held_in_x11(x: &X11) -> Result<Hotkey> {
 /// Die Tastenkürzel unter X11. Jedes ist eine Taste, die nur dieses Programm bekommt.
 pub struct Grabs {
     x: X11,
-    /// Taste, was dazu gedrückt ist, welche Szene
-    all: Mutex<Vec<(u8, u16, usize)>>,
+    /// Taste, was dazu gedrückt ist, das Kürzel selbst
+    all: Mutex<Vec<(u8, u16, Hotkey)>>,
 }
 
 /// Hochstellen und Num ändern an einem Kürzel nichts.
@@ -187,24 +187,27 @@ impl Grabs {
     /// Gibt zurück, welche schon vergeben sind.
     pub fn register(&self, hotkeys: &[Option<Hotkey>]) -> Vec<usize> {
         self.release();
-        let Ok(layout) = Layout::read(&self.x) else { return Vec::new() };
+        let Ok(layout) = Layout::read(&self.x) else {
+            // ohne Tastatur ist keines angemeldet
+            return (0..hotkeys.len()).filter(|index| hotkeys[*index].is_some()).collect();
+        };
         let failed = |(index, hotkey): (usize, &Option<Hotkey>)| {
             let hotkey = (*hotkey)?;
             let codes = symbol(hotkey.key).map(|symbol| layout.codes(symbol.0)).unwrap_or_default();
             let parts = [(hotkey.shift, 0x01), (hotkey.ctrl, 0x04), (hotkey.alt, 0x08), (hotkey.win, 0x40)];
             let held = parts.iter().filter(|part| part.0).fold(0, |all, part| all | part.1);
-            let done = !codes.is_empty() && codes.iter().all(|code| self.grab(*code, held, index));
+            let done = !codes.is_empty() && codes.iter().all(|code| self.grab(*code, held, hotkey));
             (!done).then_some(index)
         };
         hotkeys.iter().enumerate().filter_map(failed).collect()
     }
 
-    fn grab(&self, code: u8, held: u16, index: usize) -> bool {
+    fn grab(&self, code: u8, held: u16, hotkey: Hotkey) -> bool {
         let mut all = crate::shared::lock(&self.all);
         if all.iter().any(|grab| (grab.0, grab.1) == (code, held)) {
             return false;
         }
-        all.push((code, held, index));
+        all.push((code, held, hotkey));
         LOCKS.iter().all(|lock| {
             let (held, mode) = (ModMask::from(held | lock), GrabMode::ASYNC);
             let asked = self.x.connection.grab_key(true, self.x.root, held, code, mode, mode);
@@ -213,7 +216,7 @@ impl Grabs {
     }
 
     /// Kehrt erst zurück, wenn der Bildschirm nicht mehr antwortet.
-    pub fn listen(&self, pressed: impl Fn(usize)) {
+    pub fn listen(&self, pressed: impl Fn(Hotkey)) {
         let mut last = (0, Instant::now() - Duration::from_secs(9));
         while let Ok(event) = self.x.connection.wait_for_event() {
             let Event::KeyPress(event) = event else { continue };
@@ -223,8 +226,8 @@ impl Grabs {
             let held = u16::from(event.state) & HELD;
             let found =
                 crate::shared::lock(&self.all).iter().find(|grab| (grab.0, grab.1) == (event.detail, held)).copied();
-            if let Some((_, _, index)) = found.filter(|_| !again) {
-                pressed(index);
+            if let Some((_, _, hotkey)) = found.filter(|_| !again) {
+                pressed(hotkey);
             }
         }
     }

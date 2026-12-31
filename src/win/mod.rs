@@ -11,6 +11,19 @@ pub mod tray;
 
 use crate::scene::Limits;
 use crate::text::t;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+/// Für Aufrufe, die auf fremde Programme warten und selbst keine Grenze kennen. None, wenn es länger dauert: Dann läuft
+/// der Aufruf in seinem Thread weiter, und niemand wartet mehr darauf.
+fn within<T: Send + 'static>(longest: Duration, run: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (done, is_done) = channel();
+    std::thread::spawn(move || {
+        sound::set_up_thread();
+        let _ = done.send(run());
+    });
+    is_done.recv_timeout(longest).ok()
+}
 
 pub fn start_with() -> &'static str {
     t("Mit Windows starten", "Start with Windows")

@@ -7,11 +7,12 @@ cargo run            # starten
 cargo test           # Tests
 cargo fmt
 cargo clippy --all-targets -- -D warnings
+cargo rustdoc -- -D warnings
 ```
 
-Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene, mit `--settings` die Einstellungen, mit `--language en` auf Englisch. Alle zeigen erfundene Geräte.
+Für Bilder der Oberfläche: `sofaswitch --screenshot bild.png`, mit `--dialog` dahinter der Dialog einer Szene, mit `--settings` die Einstellungen, mit `--language en` auf Englisch. Alle zeigen erfundene Geräte. Was sich sonst mitgeben lässt, zeigt `--help`.
 
-`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten.
+`cargo test -- --ignored --nocapture` schaltet auf dem eigenen Rechner wirklich um: der Reihe nach auf jeden Monitor als Hauptmonitor, auf jeden allein und auf jedes Audiogerät, und jedes Mal wieder zurück. Was Windows zu jeder Auswahl der Monitore sagen würde, prüft schon das einfache `cargo test`, ohne etwas umzuschalten. Dort laufen auch Wechsel und Rückweg auf einem ausgedachten Rechner (`src/switch/fake.rs`) und das Fenster ohne Bildschirm (`src/ui/tests.rs`).
 
 Alles, was vom System abhängt, steht in `src/win` und `src/linux`, mit denselben Namen in beiden. Unter Linux kommt es außerdem auf den Desktop an: `src/linux/mod.rs` erkennt ihn, und `limits` sagt, was dort nicht geht.
 
@@ -31,7 +32,7 @@ Bis 0.2.0 hieß das Programm Szenenwechsel. Den Umzug machen `src/former.rs`, `r
 
 ## Prüfungen
 
-- **CI** (`.github/workflows/ci.yml`): Clippy und Tests auf Windows und Linux, dazu Format und Titel des PRs, bei jedem PR und Push auf `main`.
+- **CI** (`.github/workflows/ci.yml`): Clippy, Tests und Verweise in der Doku auf Windows und Linux, dazu Format und Titel des PRs, bei jedem PR und Push auf `main`.
 - **Gemeinsamer Ablauf**: Die Schritte von CI und Release stehen in [rust-bausteine](https://github.com/DcBexter/rust-bausteine/tree/main/ablauf), auch der gemeinsame Teil des Setups. Hier steht nur, was SofaSwitch eigen ist, der Rest wird dort geändert. Eigen ist der Rahmen um den Bau der Pakete, weil SofaSwitch unter Windows ohne Fenster weiterläuft und die gemeinsame Probe dort auf das Programmende wartet.
 - **Renovate** sammelt Updates einmal im Monat. Sicherheitsupdates und neue Versionen der gemeinsamen Teile kommen sofort.
 

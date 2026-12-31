@@ -2,10 +2,12 @@
 //! gedrückt wurde (`GlobalShortcuts`, gibt es in KDE Plasma und in GNOME ab 48).
 use super::{bus, keys};
 use crate::scene::Scene;
-use crate::text::tf;
+use crate::text::{t, tf};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::channel;
+use std::time::Duration;
 use zbus::blocking::Proxy;
 use zbus::zvariant::{DynamicType, ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -34,9 +36,12 @@ pub fn is_there() -> bool {
     })
 }
 
+/// So lange darf der Dialog des Desktops offen bleiben.
+const ANSWERS: Duration = Duration::from_secs(300);
+
 /// Unter diesem Namen merkt sich der Desktop das Tastenkürzel einer Szene.
 fn id(scene: &Scene) -> String {
-    format!("scene-{}", scene.name)
+    format!("scene-{}", scene.hotkey_id)
 }
 
 /// Die Antwort auf eine Anfrage kommt als Signal, manchmal erst, wenn jemand einen Dialog beantwortet hat.
@@ -51,10 +56,15 @@ fn ask<B: serde::Serialize + DynamicType>(
     let path = format!("{PATH}/request/{sender}/{token}");
     let request = Proxy::new(bus, PORTAL, path, "org.freedesktop.portal.Request")?;
     let mut answers = request.receive_signal("Response")?;
+    let (heard, is_heard) = channel();
     let _: OwnedObjectPath = shortcuts()?.call(method, &body(Options::from([("handle_token", token.into())])))?;
-    let answer = answers.next().ok_or(zbus::Error::Failure("keine Antwort".into()))?;
+    std::thread::spawn(move || heard.send(answers.next()));
+    let Ok(Some(answer)) = is_heard.recv_timeout(ANSWERS) else {
+        let _: zbus::Result<()> = request.call("Close", &());
+        return Err(zbus::Error::Failure(t("keine Antwort", "no answer").into()));
+    };
     let (code, results): (u32, Answer) = answer.body().deserialize()?;
-    if code == 0 { Ok(results) } else { Err(zbus::Error::Failure(format!("abgelehnt ({code})"))) }
+    if code == 0 { Ok(results) } else { Err(zbus::Error::Failure(tf!("abgelehnt ({code})", "rejected ({code})"))) }
 }
 
 pub struct Session(OwnedObjectPath);
@@ -65,7 +75,8 @@ impl Session {
             options.insert("session_handle_token", "sofaswitch".into());
             (options,)
         })?;
-        let handle = answer.get("session_handle").ok_or(zbus::Error::Failure("keine Sitzung".into()))?;
+        let handle =
+            answer.get("session_handle").ok_or(zbus::Error::Failure(t("keine Sitzung", "no session").into()))?;
         // je nach Desktop ein Text oder ein Pfad
         let path = match &**handle {
             Value::ObjectPath(path) => path.to_string(),
@@ -86,20 +97,22 @@ impl Session {
 /// Meldet die Tastenkürzel an und gibt zurück, welche Szenen keines bekommen haben. Beim ersten Mal fragt der Desktop
 /// nach.
 pub fn register(scenes: &[Scene]) -> zbus::Result<(Option<Session>, Vec<usize>)> {
-    let wanted: Vec<(usize, &Scene, String)> = scenes
-        .iter()
-        .enumerate()
-        .filter_map(|(index, scene)| Some((index, scene, keys::trigger(scene.hotkey?)?)))
-        .collect();
+    let has_hotkey = |index: &usize| scenes[*index].hotkey.is_some();
+    let trigger = |index: usize| Some((index, keys::trigger(scenes[index].hotkey?)?));
+    let wanted: Vec<(usize, String)> = (0..scenes.len()).filter_map(trigger).collect();
     if wanted.is_empty() {
-        return Ok((None, Vec::new()));
+        // manche Taste kennt das Portal nicht
+        return Ok((None, (0..scenes.len()).filter(has_hotkey).collect()));
     }
     let session = Session::open()?;
     let list: Vec<(String, Options)> = wanted
         .iter()
-        .map(|(_, scene, trigger)| {
-            let text = tf!("Szene „{}“", "Scene “{}”", scene.name);
-            (id(scene), Options::from([("description", text.into()), ("preferred_trigger", trigger.as_str().into())]))
+        .map(|(index, trigger)| {
+            let text = tf!("Szene „{}“", "Scene “{}”", scenes[*index].name);
+            (
+                id(&scenes[*index]),
+                Options::from([("description", text.into()), ("preferred_trigger", trigger.as_str().into())]),
+            )
         })
         .collect();
     let path = session.0.clone();
@@ -108,8 +121,8 @@ pub fn register(scenes: &[Scene]) -> zbus::Result<(Option<Session>, Vec<usize>)>
         Some(bound) => bound.try_clone()?.try_into()?,
         None => Vec::new(),
     };
-    let missing = wanted.iter().filter(|(_, scene, _)| !bound.iter().any(|(name, _)| *name == id(scene)));
-    let missing = missing.map(|(index, _, _)| *index).collect();
+    let is_bound = |index: &usize| bound.iter().any(|(name, _)| *name == id(&scenes[*index]));
+    let missing = (0..scenes.len()).filter(has_hotkey).filter(|index| !is_bound(index)).collect();
     Ok((Some(session), missing))
 }
 
@@ -123,6 +136,18 @@ pub fn listen(pressed: impl Fn(&str)) -> zbus::Result<()> {
     Ok(())
 }
 
-pub fn index_of(scenes: &[Scene], pressed: &str) -> Option<usize> {
-    scenes.iter().position(|scene| id(scene) == pressed)
+pub fn scene_of<'a>(scenes: &'a [Scene], pressed: &str) -> Option<&'a Scene> {
+    scenes.iter().find(|scene| id(scene) == pressed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scenes_with_the_same_name_keep_their_own_hotkey() {
+        let scenes = ["TV", "TV-2"].map(|id| Scene { name: "TV".into(), hotkey_id: id.into(), ..Default::default() });
+        assert!(std::ptr::eq(scene_of(&scenes, "scene-TV-2").unwrap(), &scenes[1]));
+        assert!(scene_of(&scenes, "scene-Gone").is_none());
+    }
 }

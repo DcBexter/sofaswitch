@@ -2,7 +2,7 @@
 //!
 //! Der Hauptmonitor ist für Windows der, dessen linke obere Ecke bei (0, 0) liegt. Zum Umschalten bekommt Windows immer
 //! die ganze Anordnung auf einmal: ein Pfad für jeden Monitor, der an sein soll. Was nicht dabei ist, geht aus.
-use crate::layout::{Monitor, park, shift};
+use crate::layout::{Monitor, built_in, park, shift};
 use crate::scene::{Area, Device};
 use crate::text::{t, tf};
 use std::time::{Duration, Instant};
@@ -242,6 +242,12 @@ impl Config {
         }
     }
 
+    /// So viele Flächen hat der Desktop damit: Monitore, die dasselbe zeigen, teilen sich eine.
+    fn screens(&self) -> usize {
+        let sources: std::collections::HashSet<Key> = self.paths.iter().map(source_of).collect();
+        sources.len()
+    }
+
     fn set(&self, flags: windows::Win32::Devices::Display::SET_DISPLAY_CONFIG_FLAGS) -> i32 {
         // SAFETY: beide Listen leben länger als der Aufruf, und jede Nummer in den Pfaden zeigt in die zweite
         unsafe { SetDisplayConfig(Some(&self.paths), Some(&self.modes), flags) }
@@ -259,7 +265,7 @@ fn device(path: &DISPLAYCONFIG_PATH_INFO) -> Option<Device> {
     }
     // eingebaute Bildschirme in Laptops haben keinen Namen
     let name = Some(text(&target.monitorFriendlyDeviceName)).filter(|name| !name.is_empty());
-    Some(Device { id: text(&target.monitorDevicePath), name: name.unwrap_or_else(|| "Eingebauter Bildschirm".into()) })
+    Some(Device { id: text(&target.monitorDevicePath), name: name.unwrap_or_else(built_in) })
 }
 
 /// Ein Monitor, der aus ist, mit dem Bild, das er selbst am liebsten hätte.
@@ -302,19 +308,36 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
     Ok(all)
 }
 
-/// Schaltet auf diese Anordnung um und wartet, bis Windows damit fertig ist.
-pub fn apply(_now: &[Monitor], wanted: &[Monitor]) -> Result<(), String> {
+/// Schaltet auf diese Anordnung um und wartet, bis Windows damit fertig ist. Ohne `lasting` merkt Windows sie sich nicht
+/// und nimmt nach einem Neustart wieder die von vorher.
+pub fn apply(_now: &[Monitor], wanted: &[Monitor], lasting: bool) -> Result<(), String> {
     let mut wanted = wanted.to_vec();
     let main = wanted.iter().find(|monitor| monitor.main).cloned().ok_or(t("Kein Hauptmonitor", "No main display"))?;
     shift(&mut wanted, (main.area.left, main.area.top));
     let config = Config::read(QDC_ALL_PATHS)?.with(&wanted)?;
     // erst prüfen lassen: Lehnt Windows es ab, hat sich noch nichts geändert
     let flags = config.check()?;
-    match config.set(flags | SDC_APPLY | SDC_SAVE_TO_DATABASE) {
-        0 => settle(&main.device.id, wanted.iter().filter(|monitor| monitor.on).count()),
+    let save = if lasting { SDC_SAVE_TO_DATABASE } else { Default::default() };
+    match config.set(flags | SDC_APPLY | save) {
+        0 => settle(&main.device.id, config.screens()),
         code => {
             Err(failed(t("Windows hat die Monitore nicht umgeschaltet.", "Windows did not switch the displays."), code))
         }
+    }
+}
+
+/// Windows merkt sich, was gerade gilt. Speichern geht nur zusammen mit Umschalten; da schon alles so ist, ändert sich
+/// dabei nichts.
+pub fn make_lasting() -> Result<(), String> {
+    match Config::read(QDC_ONLY_ACTIVE_PATHS)?.set(SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_APPLY | SDC_SAVE_TO_DATABASE) {
+        0 => Ok(()),
+        code => Err(failed(
+            t(
+                "Windows hat sich die Anordnung der Monitore nicht gemerkt.",
+                "Windows did not remember the arrangement of the displays.",
+            ),
+            code,
+        )),
     }
 }
 
@@ -411,6 +434,18 @@ mod tests {
         for monitor in monitors().unwrap_or_default().iter().filter(|monitor| monitor.on) {
             assert!(!monitor.device.name.is_empty() && screens().iter().any(|screen| screen.gdi == monitor.port));
         }
+    }
+
+    /// Windows zählt gespiegelte Monitore als eine Fläche.
+    #[test]
+    fn mirrored_monitors_share_a_screen() {
+        let path = |source, target| {
+            let mut path = DISPLAYCONFIG_PATH_INFO::default();
+            (path.sourceInfo.id, path.targetInfo.id) = (source, target);
+            path
+        };
+        let config = Config { paths: vec![path(0, 1), path(0, 2), path(1, 3)], modes: Vec::new() };
+        assert_eq!(config.screens(), 2);
     }
 
     /// Fragt Windows nach jeder Auswahl der angeschlossenen Monitore, ob es sie könnte. Schaltet nichts um.

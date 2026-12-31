@@ -1,5 +1,6 @@
 //! Welche Monitore an sind und wie sie zueinander liegen. Rechnet nur, umschalten muss `system::display`.
 use crate::scene::{Area, Device, Scene};
+use crate::text::t;
 use serde::{Deserialize, Serialize};
 
 /// Ein angeschlossener Monitor, auch einer, der aus ist.
@@ -37,10 +38,32 @@ pub fn devices(all: &[Monitor]) -> Vec<Device> {
     all.iter().map(|monitor| monitor.device.clone()).collect()
 }
 
-fn position(device: &Device, all: &[Monitor]) -> Option<usize> {
-    let devices = devices(all);
-    let found = device.find(&devices)?;
-    devices.iter().position(|other| other == found)
+const BUILT_IN: (&str, &str) = ("Eingebauter Bildschirm", "Built-in display");
+
+/// Eingebaute Bildschirme haben oft keinen Namen.
+pub fn built_in() -> String {
+    t(BUILT_IN.0, BUILT_IN.1).into()
+}
+
+/// Szenen behalten den Namen in der Sprache, in der sie entstanden.
+pub fn is_same_name(one: &str, other: &str) -> bool {
+    let is_built_in = |name| name == BUILT_IN.0 || name == BUILT_IN.1;
+    one == other || is_built_in(one) && is_built_in(other)
+}
+
+/// Welcher Monitor von `now` zu welchem der Szene gehört. Zuerst zählt die Kennung. Erst was dann übrig ist, findet sich
+/// über den Namen, und nur, wenn auf beiden Seiten genau einer so heißt: Von zwei gleichen soll nicht der falsche ausgehen.
+fn matched(wanted: &[Monitor], now: &[Monitor]) -> Vec<Option<usize>> {
+    let mut found: Vec<_> =
+        wanted.iter().map(|wanted| now.iter().position(|monitor| monitor.device.id == wanted.device.id)).collect();
+    let by_id = found.clone();
+    for (at, monitor) in wanted.iter().enumerate().filter(|(at, _)| by_id[*at].is_none()) {
+        let is_it = |other: &Monitor| is_same_name(&other.device.name, &monitor.device.name);
+        let mut left = (0..now.len()).filter(|at| !by_id.contains(&Some(*at)) && is_it(&now[*at]));
+        let is_only = (0..wanted.len()).filter(|at| by_id[*at].is_none() && is_it(&wanted[*at])).count() == 1;
+        found[at] = left.next().filter(|_| is_only && left.next().is_none());
+    }
+    found
 }
 
 /// Was eine Szene aus den Monitoren macht.
@@ -57,8 +80,9 @@ pub fn plan(now: &[Monitor], scene: &Scene) -> Option<Plan> {
     let mut all = now.to_vec();
     let mut missing = Vec::new();
     let mut main = None;
-    for wanted in &scene.layout {
-        let Some(at) = position(&wanted.device, now) else {
+    let matched = matched(&scene.layout, now);
+    for (wanted, at) in scene.layout.iter().zip(&matched) {
+        let Some(at) = *at else {
             missing.extend(wanted.on.then(|| wanted.device.name.clone()));
             continue;
         };
@@ -67,14 +91,22 @@ pub fn plan(now: &[Monitor], scene: &Scene) -> Option<Plan> {
         }
         let (device, port) = (now[at].device.clone(), now[at].port.clone());
         // für einen, der aus bleibt, gibt es nichts einzustellen
-        all[at] = if wanted.on {
+        all[at] = if wanted.on && wanted.area.width() > 0 && wanted.area.height() > 0 {
             Monitor { device, port, ..wanted.clone() }
         } else {
-            Monitor { on: false, ..now[at].clone() }
+            // auch für einen, dessen Platz in den Einstellungen beschädigt ist
+            Monitor { on: wanted.on, ..now[at].clone() }
         };
     }
     if let Some(wanted) = &scene.monitor {
-        main = Some(position(wanted, now)?);
+        main = Some(match scene.layout.iter().position(|monitor| monitor.device.id == wanted.id) {
+            Some(at) => matched[at]?,
+            None => {
+                let devices = devices(now);
+                let found = wanted.find(&devices)?;
+                devices.iter().position(|device| device == found)?
+            }
+        });
     }
     let main = main
         .or_else(|| all.iter().position(|monitor| monitor.main && monitor.on))
@@ -192,7 +224,7 @@ pub fn tidy(all: &mut [Monitor]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn monitor(name: &str, left: i32, top: i32, width: i32, height: i32) -> Monitor {
@@ -210,7 +242,7 @@ mod tests {
     }
 
     /// zwei am Schreibtisch, einer im Wohnzimmer
-    fn home() -> Vec<Monitor> {
+    pub(crate) fn home() -> Vec<Monitor> {
         let mut all = vec![
             monitor("LG", 0, 0, 2560, 1440),
             monitor("Dell", 2560, 0, 1920, 1080),
@@ -220,7 +252,7 @@ mod tests {
         all
     }
 
-    fn only(name: &str) -> Scene {
+    pub(crate) fn only(name: &str) -> Scene {
         let mut layout = home();
         layout.iter_mut().for_each(|monitor| {
             (monitor.on, monitor.main) = (monitor.device.name == name, monitor.device.name == name)
@@ -276,6 +308,61 @@ mod tests {
         let plan = plan(&without("Dell"), &desk).unwrap();
         assert_eq!(plan.missing, ["Dell"]);
         assert_eq!(plan.monitors[1].area.left, 2560);
+    }
+
+    /// zwei gleiche Monitore, einer ist abgezogen
+    #[test]
+    fn the_missing_twin_leaves_the_other_alone() {
+        let twin = |id: &str, left| Monitor {
+            device: Device { id: id.into(), name: "Twin".into() },
+            ..monitor(id, left, 0, 1920, 1080)
+        };
+        let (a, b, mut tv) = (twin("A", 0), twin("B", 1920), monitor("TV", 3840, 0, 1920, 1080));
+        tv.main = true;
+        let off = |monitor: &Monitor| Monitor { on: false, ..monitor.clone() };
+        let ids = |plan: &Plan| {
+            let on = plan.monitors.iter().filter(|monitor| monitor.on);
+            on.map(|monitor| monitor.device.id.clone()).collect::<Vec<_>>()
+        };
+        let scene = |layout: [Monitor; 3]| Scene { layout: layout.into(), ..Default::default() };
+        let without_b = [a.clone(), tv.clone()];
+        assert_eq!(ids(&plan(&without_b, &scene([a.clone(), off(&b), tv.clone()])).unwrap()), ["A", "TV"]);
+        let plan_b = plan(&without_b, &scene([off(&a), b.clone(), tv.clone()])).unwrap();
+        assert_eq!((ids(&plan_b), plan_b.missing), (vec!["TV".to_owned()], vec!["Twin".to_owned()]));
+        // B hängt an einem anderen Anschluss: Da A feststeht, kann nur er es sein
+        let moved = [a.clone(), twin("C", 1920), tv.clone()];
+        assert_eq!(ids(&plan(&moved, &scene([a.clone(), off(&b), tv.clone()])).unwrap()), ["A", "TV"]);
+        // beide neu: lieber keiner als der falsche
+        let both = [twin("C", 0), twin("D", 1920), tv.clone()];
+        assert_eq!(ids(&plan(&both, &scene([a, off(&b), tv])).unwrap()), ["C", "D", "TV"]);
+    }
+
+    /// Die Szene entstand auf Deutsch, jetzt ist das Programm auf Englisch und die Kennung auch eine andere.
+    #[test]
+    fn the_built_in_display_is_found_in_every_language() {
+        let screen = |id: &str, name: &str| Monitor {
+            device: Device { id: id.into(), name: name.into() },
+            main: true,
+            ..monitor(id, 0, 0, 1920, 1080)
+        };
+        let now = [screen("new", BUILT_IN.1), Monitor { main: false, ..monitor("TV", 1920, 0, 1920, 1080) }];
+        let old = screen("old", BUILT_IN.0);
+        for scene in [
+            Scene { layout: vec![old.clone()], ..Default::default() },
+            Scene { monitor: Some(old.device), ..Default::default() },
+        ] {
+            assert!(plan(&now, &scene).is_some_and(|plan| plan.missing.is_empty()), "{scene:?}");
+        }
+        assert!(!is_same_name("TV", BUILT_IN.0) && !is_same_name(BUILT_IN.1, "TV") && !is_same_name("TV", "LG"));
+    }
+
+    /// von Hand beschädigte Einstellungen
+    #[test]
+    fn a_reversed_area_is_no_reason_to_panic() {
+        let mut layout = home();
+        layout[1].area = Area { left: 9000, top: 900, right: 100, bottom: 0 };
+        let plan = plan(&home(), &Scene { layout, ..Default::default() }).unwrap();
+        assert!(is_same(&plan.monitors, &home()), "{plan:?}");
     }
 
     #[test]
