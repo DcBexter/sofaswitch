@@ -15,7 +15,7 @@ use crate::shared::{Report, Shared};
 use crate::text::{t, tf};
 use crate::{NAME, PROGRAM, messages};
 use edit::Draft;
-use eframe::egui;
+use eframe::egui::{self, Key};
 use rust_bausteine::look::{self, icon, step};
 use rust_bausteine::update::{Event, Updater};
 use shot::Shot;
@@ -375,7 +375,7 @@ fn beside<R>(
 
 /// Ein Knopf, der warten muss, solange etwas läuft. Er sieht dann gesperrt aus und tut nichts, behält aber den Fokus:
 /// Einem wirklich gesperrten nähme ihn egui weg, und Tab begänne danach wieder oben. Vorgelesen wird `name`. Sagt, ob
-/// jemand klickt.
+/// jemand klickt. Eine gehaltene Taste zählt nur einmal, sonst ginge es nach dem Warten gleich von vorn los.
 fn waiting_button(ui: &mut egui::Ui, is_free: bool, text: &str, name: &str) -> bool {
     let opacity = ui.opacity();
     if !is_free {
@@ -386,7 +386,14 @@ fn waiting_button(ui: &mut egui::Ui, is_free: bool, text: &str, name: &str) -> b
     if !is_free {
         button.ctx.accesskit_node_builder(button.id, egui::accesskit::Node::set_disabled);
     }
-    is_free && button.clicked()
+    let first = ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            egui::Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat, .. } => Some(*repeat),
+            _ => None,
+        })
+    });
+    let is_held = first == Some(true);
+    is_free && button.clicked() && !is_held
 }
 
 /// So breit wird `look::button`.

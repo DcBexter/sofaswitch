@@ -641,6 +641,45 @@ fn while_switching_nothing_else_can_be_started() {
     assert!(!is_locked(&window) && !says(&window, "Wechselt zu"));
 }
 
+/// Wer die Taste beim Wechseln zu lange hält, wechselt danach nicht gleich noch einmal.
+#[test]
+fn a_held_key_starts_only_one_switch() {
+    let _one = alone();
+    for button in ["Wechseln zu „Wohnzimmer“", "Letzten Wechsel rückgängig machen"] {
+        for key in [egui::Key::Enter, egui::Key::Space] {
+            let mut window = window(USUAL);
+            window.state().shared.pose_wait(Scene::default());
+            window.run_steps(3);
+            window.get_by_label(button).focus();
+            window.run_steps(3);
+            let mut hold = |switching: Option<&str>| {
+                window.state_mut().switching = switching.map(str::to_owned);
+                window.state_mut().report = Some(Report { scene: String::new(), problems: Vec::new() });
+                window.key_down(key);
+                window.run_steps(3);
+                window.state().report.is_none()
+            };
+            assert_eq!([None, Some("Wohnzimmer"), None].map(&mut hold), [true, false, false], "{button} {key:?}");
+            window.key_up(key);
+            window.run_steps(3);
+            // Zeichnet das Fenster langsam, kommt die erste Wiederholung zusammen mit dem Drücken.
+            window.state_mut().report = Some(Report { scene: String::new(), problems: Vec::new() });
+            let press = |repeat| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat,
+                modifiers: Default::default(),
+            };
+            window.input_mut().events.extend([press(false), press(true)]);
+            window.step();
+            assert!(window.state().report.is_none(), "{button} {key:?}");
+            window.key_up(key);
+            assert_eq!(what_starts(&mut window, button), [true; 3]);
+        }
+    }
+}
+
 /// Ein Wechsel dauert manchmal eine Minute. Solange zeichnet das Fenster nicht öfter als sonst.
 #[test]
 fn a_switch_does_not_draw_without_a_pause() {
